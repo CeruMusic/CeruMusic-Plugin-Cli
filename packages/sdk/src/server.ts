@@ -25,6 +25,9 @@ export interface ServerOptions {
 export interface ServerHandle {
   readonly url: string
   readonly port: number
+  /** IPv4 HTTP origins on local interfaces at LAN listener startup; empty for loopback.
+   * Older hosts omit this property. */
+  readonly lanUrls?: readonly string[]
   /** Stops the listener and cancels its outstanding requests. Idempotent. */
   close(): Promise<void>
 }

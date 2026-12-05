@@ -40,7 +40,7 @@ interface HttpRequestState {
 /** Node worker + realm-local SDK. No Node modules or host objects enter plugin globals. */
 export class NodePluginSandbox {
   private worker?: Worker
-  private generation = randomUUID()
+  private generation = ''
   private failure?: string
   private streamTransforms = new Map<string, boolean>()
   private streamCalls = 0
@@ -64,6 +64,7 @@ export class NodePluginSandbox {
     guest?: GuestBoot,
     lifecycleOnly?: 'onInstall' | 'onUpdate' | 'onUninstall',
   ): Promise<void> {
+    if (this.worker) throw Error('Plugin runtime is already active')
     const declared = artifact.header.manifest.entry
     const entries = [
       ...new Set(
@@ -76,6 +77,9 @@ export class NodePluginSandbox {
       ),
     ]
     if (!entries.length) return
+    const generation = randomUUID()
+    this.generation = generation
+    this.failure = undefined
     const worker = new Worker(new URL('./node-worker.js', import.meta.url), {
       execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
@@ -85,24 +89,26 @@ export class NodePluginSandbox {
       const timer = setTimeout(
         () => {
           reject(new Error('Plugin activation timed out'))
-          this.dispose()
+          if (this.worker === worker) this.dispose()
         },
         guest ? 120000 : 30000,
       )
       worker.on('error', (error) => {
-        this.failure = error.message
         clearTimeout(timer)
         reject(error)
+        if (this.worker !== worker) return
+        this.failure = error.message
         this.dispose()
       })
       worker.on('exit', () => {
         clearTimeout(timer)
         reject(new Error('Plugin runtime stopped'))
+        if (this.generation !== generation) return
         this.dispose()
         this.event('closed', { reason: this.failure })
       })
       worker.on('message', (message) => {
-        if (message?.generation !== this.generation) return
+        if (this.worker !== worker || message?.generation !== generation) return
         const { type, data } = message
         try {
           if (type === 'active') {
@@ -137,14 +143,17 @@ export class NodePluginSandbox {
                     }
                     this.serverPort = value.port
                   }
+                  if (this.worker !== worker) return
                   if (data.method === 'server.stop') this.serverPort = undefined
                   return this.send('rpc-result', { id: data.id, value })
                 },
-                (error) =>
-                  this.send('rpc-result', {
+                (error) => {
+                  if (this.worker !== worker) return
+                  return this.send('rpc-result', {
                     id: data.id,
                     error: error instanceof Error ? error.message : 'Host request failed',
-                  }),
+                  })
+                },
               )
               .catch(() => {})
             return
@@ -561,6 +570,10 @@ export class NodePluginSandbox {
         reject(new Error('Plugin runtime is not active'))
         return
       }
+      if (this.pending.has(id)) {
+        reject(new Error('Plugin operation ID is already in use'))
+        return
+      }
       const cancel = () => {
         void this.send('cancel', { id })
         done()
@@ -605,6 +618,12 @@ export class NodePluginSandbox {
         method,
         args,
         ...(connectionId === undefined ? {} : { connectionId }),
+      }).catch((error) => {
+        if (this.pending.get(id)?.timer === timer) {
+          done()
+          this.pending.delete(id)
+          reject(error)
+        }
       })
     })
   }

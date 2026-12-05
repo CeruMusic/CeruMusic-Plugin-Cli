@@ -31,7 +31,7 @@ Read the row for the current step. Open another reference when the user journey 
 | Supply tracks, resolve playback, return lyrics / 提供音源、播放地址、歌词 | `source` | [Provider](references/provider.md) |
 | Browse playlists/charts, choose a quality, convert lyrics, share a track / 歌单、榜单、音质、歌词转换、分享 | Provider, converter or share entry depending on caller | [Music contracts](references/music-features.md) |
 | Call an external API from Logic / 联网、权限、取消 | Add to the active feature | [HTTP and permissions](references/network.md) |
-| Receive socket messages or serve local HTTP/audio / 实时连接、本机服务、音频流 | Logic, or `encrypted-source` for the complete media exercise | [Sockets](references/network.md#sockets) · [Servers and streams](references/servers.md) |
+| Receive socket messages or serve local HTTP/audio / 实时连接、本机服务、音频流 | Logic, or `encrypted-source` for the complete media exercise | [Sockets](references/network.md#sockets) · [Local servers, phone access URLs and streams](references/servers.md) |
 | Embed a WebAssembly module or transform audio bytes / 嵌入 WASM、自定义音频流变换 | v3 Logic with a bundled resource. For media transforms see `encrypted-source` | [WASM packaging, API and runnable example](references/wasm.md) |
 | Connect a user account, read personal collections / 登录、收藏 | `connected-library` or `account-qrcode` | [Accounts](references/accounts.md) |
 | Accept a pasted playlist or import existing items / 歌单导入 | `importer` or `ctx.library.playlists.import` | [Import](references/import.md) |

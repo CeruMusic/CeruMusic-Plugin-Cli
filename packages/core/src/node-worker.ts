@@ -23,10 +23,18 @@ function realmBytes(bytes: Uint8Array): ArrayBuffer {
 setInterval(() => {
   messages = 0
 }, 1000).unref()
-const deliver = (value: any) =>
-  vm.runInContext('globalThis.__receive(' + JSON.stringify(JSON.stringify(value)) + ')', context, {
-    timeout: 5000,
-  })
+// Keep message contents out of V8's script compilation cache. Only the
+// serialized string crosses the realm boundary, under the existing timeout.
+const receive = new vm.Script('globalThis.__receive()', { filename: 'ceru-receive.js' })
+let incoming: string | undefined
+function deliver(value: unknown) {
+  incoming = JSON.stringify(value)
+  try {
+    receive.runInContext(context, { timeout: 5000 })
+  } finally {
+    incoming = undefined
+  }
+}
 parentPort!.on('message', async (message) => {
   try {
     if (message.type !== 'boot') {
@@ -87,6 +95,11 @@ parentPort!.on('message', async (message) => {
             if (typeof encoded !== 'string' || encoded.length > 8 * 1024 * 1024)
               throw new Error('Host message too large')
             const { kind, value } = JSON.parse(encoded)
+            if (kind === 'message.take') {
+              const text = incoming
+              incoming = undefined
+              return text
+            }
             let result: any = null
             if (kind === 'cipher.create') {
               if (ciphers.size >= 128 || !['encrypt', 'decrypt'].includes(value.mode))

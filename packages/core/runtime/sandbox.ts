@@ -118,7 +118,11 @@ async function serveHttp(handler: (request: Request) => any, options: any = {}) 
       throw Error('HTTP server stopped during registration')
     }
     serverAddress = registration.address = { url: result.url, port: result.port }
-    return Object.freeze({ url: result.url, port: result.port, close: registration.close })
+    const lan = options.lan ?? defaults?.lan
+    const lanUrls = lan === true && Array.isArray(result.lanUrls) ? result.lanUrls : []
+    return Object.freeze({
+      url: result.url, port: result.port, lanUrls: Object.freeze(lanUrls), close: registration.close,
+    })
   } catch (error) {
     if (serverRegistration === registration) {
       serverRegistration = undefined

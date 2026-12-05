@@ -2,7 +2,7 @@
 
 v3 新增 `ceru-plugin check-compat`（新工程也可 `npm run check:compat`），检查宿主 API、组件库范围与区域版本。可用 `--host profile.json` 指定目标宿主；未指定时仅与工具包参考版本比较。命令支持 `--json`，冲突返回非零退出码。它不代替类型检查或实际桌面验收，详见 [兼容性检查](../../docs/COMPATIBILITY.md)。
 
-**v3.0.0 工具链已发布**：使用 `npx create-ceru-plugin@3.0.0` 创建工程。v3 插件需要支持 v3 的 2.5.0 宿主；桌面软件正式 Release 按用户要求暂缓，当前使用本地测试版。旧版宿主的作者可用 `npx create-ceru-plugin@0.3.16` 或 `@legacy-v2`。离线作者套件见 [v3.0.0 Release](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/releases/tag/v3.0.0)，源码构建和本地验收记录仍保留。
+使用 `npx create-ceru-plugin@3.0.2` 创建 v3 插件工程。集成 Core 3.0.2 或以上的桌面宿主支持通过 `ctx.server.serve` 返回的 `lanUrls` 展示多网卡的手机访问地址。具体授权步骤、示例和旧宿主回退见[本机服务教程](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.2/docs/SERVER-AND-STREAMS.md)。
 
 要做播放规则，选择 `--template playback-hook --lang ts`（也支持 js），安装后运行 `npm test`。可编辑 `tests/hooks.json` 新增场景。每个场景会在新 worker 中用真实 v3 契约执行，失败会报告场景名；不连接实际播放器。`npm run dev` 用于在桌面开发模式中复验。
 

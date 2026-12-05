@@ -4218,14 +4218,14 @@
     atob: (value) => import_buffer.Buffer.from(value, "base64").toString("binary"),
     setTimeout: (callback, ms, ...args) => {
       const id = ++timerSequence;
-      timers.set(id, { callback, args, repeat: false });
       native("timer", { id, ms, repeat: false });
+      timers.set(id, { callback, args, repeat: false });
       return id;
     },
     setInterval: (callback, ms, ...args) => {
       const id = ++timerSequence;
-      timers.set(id, { callback, args, repeat: true });
       native("timer", { id, ms, repeat: true });
+      timers.set(id, { callback, args, repeat: true });
       return id;
     },
     clearTimeout: (id) => {
@@ -4259,7 +4259,9 @@
       },
       randomUUID: () => native("uuid", null)
     },
-    __receive: (encoded) => {
+    __receive: () => {
+      const encoded = bridge('{"kind":"message.take"}');
+      if (typeof encoded !== "string") return;
       const data = JSON.parse(encoded);
       if (data.type === "timer") {
         const timer = timers.get(data.id);

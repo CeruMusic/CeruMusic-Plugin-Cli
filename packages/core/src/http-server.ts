@@ -1,6 +1,23 @@
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
+import os from 'node:os'
+
+function lanUrls(port: number): string[] {
+  const urls = new Set<string>()
+  try {
+    for (const addresses of Object.values(os.networkInterfaces())) {
+      for (const entry of addresses ?? []) {
+        if (entry.family !== 'IPv4' || entry.internal) continue
+        if (entry.address !== '0.0.0.0' && !entry.address.startsWith('127.'))
+          urls.add(`http://${entry.address}:${port}`)
+      }
+    }
+  } catch {
+    // Interface enumeration may be unavailable even when the listener works.
+  }
+  return [...urls]
+}
 
 export interface PluginHttpServerOptions {
   /** Host-owned proxy into the worker. Never pass plugin code to this callback. */
@@ -139,6 +156,7 @@ export class PluginHttpServer {
   async start({ port = 0, lan = false }: PluginHttpServerStartOptions = {}): Promise<{
     url: string
     port: number
+    lanUrls: string[]
   }> {
     if (this.server || this.starting || this.stopping)
       throw new Error('Plugin HTTP server is already started or stopping')
@@ -198,7 +216,11 @@ export class PluginHttpServer {
         else this.disposeListen = cleanup
       }
       lifetime.signal.throwIfAborted()
-      return { url: `http://127.0.0.1:${address.port}`, port: address.port }
+      return {
+        url: `http://127.0.0.1:${address.port}`,
+        port: address.port,
+        lanUrls: lan === true ? lanUrls(address.port) : [],
+      }
     } catch (error) {
       await this.stop()
       throw error

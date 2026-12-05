@@ -24,6 +24,8 @@ npx --yes skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev
 
 如果想跟做一个现成的播放规则插件，可从下面的工程命令开始。[在线安装与使用教程](https://ceru.docs.shiqianjiang.cn/guide/plugins/v3/ai-development.html#skill-prompts)
 
+开发手机遥控器时，先声明并获准 `network.serve` 和 `network.serve.lan`。在集成 Core 3.0.2 或以上的桌面宿主启动局域网监听后，从服务句柄的 `lanUrls` 读取手机访问地址和实际端口。旧宿主使用 `handle.lanUrls ?? []` 判断，并提供手动输入地址的入口。[服务与音频流](./docs/SERVER-AND-STREAMS.md)
+
 ## 用 AI 开发澜音插件
 
 本仓库维护 `cerumusic-plugin-dev`。它指导 AI 选择模板、编写清单和插件逻辑、检查权限、构建并验证成品，涵盖音源、账号、歌单导入、页面、皮肤、播放规则和 v2 迁移。[技能源码与配套参考](./packages/cli/skills/cerumusic-plugin-dev/SKILL.md)
@@ -31,7 +33,7 @@ npx --yes skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev
 **1. 创建工程并安装技能。** 准备 Node.js 22.12 或以上和 npm。下面用播放规则举例。已有插件可进入自己的工程，直接执行最后一行。
 
 ```sh
-npx --yes create-ceru-plugin@3.0.1 my-play-rule --template playback-hook --lang ts
+npx --yes create-ceru-plugin@3.0.2 my-play-rule --template playback-hook --lang ts
 cd my-play-rule
 npm install
 npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --agent codex
@@ -69,7 +71,7 @@ npm run validate
 
 新工程提供 `npm run check:compat`，可在构建前检查目标宿主的 API、组件库版本与播放器区域契约。检查范围与 `--host` 用法见[兼容性检查](docs/COMPATIBILITY.md)。
 
-上面的教程使用 `create-ceru-plugin@3.0.1` 和支持 v3 的澜音 2.6.1 桌面。面向旧版宿主的作者可用 `npx create-ceru-plugin@0.3.16` 或 `@legacy-v2`。早期的离线作者套件见 [v3.0.0 Release](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/releases/tag/v3.0.0)。
+上面的教程使用 `create-ceru-plugin@3.0.2` 和支持 v3 的澜音 2.6.1 桌面。面向旧版宿主的作者可用 `npx create-ceru-plugin@0.3.16` 或 `@legacy-v2`。早期的离线作者套件见 [v3.0.0 Release](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/releases/tag/v3.0.0)。
 
 要做播放规则，选择 `--template playback-hook --lang ts`（也支持 js），安装后运行 `npm test`。可编辑 `tests/hooks.json` 新增场景。每个场景会在新 worker 中用真实 v3 契约执行，失败会报告场景名；不连接实际播放器。`npm run dev` 用于在桌面开发模式中复验。 详见[播放与队列拦截指南](docs/OPERATIONS.md)。
 

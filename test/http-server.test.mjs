@@ -3,6 +3,7 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
 import net from 'node:net'
+import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import ts from 'typescript'
@@ -96,10 +97,27 @@ test(
     t.after(() => new Promise((resolve) => occupied.close(resolve)))
     const server = new PluginHttpServer({ handler: async () => new Response('LAN') })
     t.after(() => server.stop())
-    const { url, port } = await server.start({ port: occupied.address().port, lan: true })
+    const interfaces = t.mock.method(os, 'networkInterfaces', () => ({
+      loopback: [{ family: 'IPv4', address: '127.0.0.1', internal: true }],
+      wifi: [{ family: 'IPv4', address: '192.168.1.9', internal: false }],
+      eth: [{ family: 'IPv4', address: '10.0.0.2', internal: false },
+        { family: 'IPv4', address: '192.168.1.9', internal: false },
+        { family: 'IPv6', address: 'fe80::1', internal: false }],
+    }))
+    const local = await server.start()
+    assert.deepEqual(local.lanUrls, [])
+    assert.equal(interfaces.mock.callCount(), 0)
+    await server.stop()
+    const { url, port, lanUrls } = await server.start({ port: occupied.address().port, lan: true })
+    assert.deepEqual(lanUrls, [`http://192.168.1.9:${port}`, `http://10.0.0.2:${port}`])
     assert.notEqual(port, occupied.address().port)
     assert.equal(url, `http://127.0.0.1:${port}`)
     assert.equal(await (await fetch(url)).text(), 'LAN')
+    await server.stop()
+    interfaces.mock.mockImplementation(() => { throw Error('Interfaces unavailable') })
+    const offline = await server.start({ lan: true })
+    assert.deepEqual(offline.lanUrls, [])
+    assert.equal(await (await fetch(offline.url)).text(), 'LAN')
   },
 )
 
