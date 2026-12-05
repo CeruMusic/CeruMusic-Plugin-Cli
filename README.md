@@ -1,5 +1,42 @@
 # Ceru Music Plugin Tooling
 
+## 用 AI 开发澜音插件
+
+本仓库维护 `cerumusic-plugin-dev`。它指导 AI 选择模板、编写清单和插件逻辑、检查权限、构建并验证成品，涵盖音源、账号、歌单导入、页面、皮肤、播放规则和 v2 迁移。[技能源码与配套参考](./packages/cli/skills/cerumusic-plugin-dev/SKILL.md)
+
+**1. 创建工程并安装技能。** 准备 Node.js 22.12 或以上和 npm。下面用播放规则举例。已有插件可进入自己的工程，直接执行最后一行。
+
+```sh
+npx --yes create-ceru-plugin@3.0.1 my-play-rule --template playback-hook --lang ts
+cd my-play-rule
+npm install
+npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --agent codex
+```
+
+使用 Claude Code 时，把 `--agent codex` 换成 `--agent claude-code`。加 `--global` 可在多个工程中使用。手动安装到 Codex 时，将本仓库完整的 `packages/cli/skills/cerumusic-plugin-dev/` 复制到工程的 `.agents/skills/` 下，保留其中的 `references/` 和 `agents/`。
+
+**2. 在插件工程里给助手一个可验证的需求。** 用 Codex 打开 `my-play-rule`，在新会话中发送下面的提示词。
+
+```text
+使用 $cerumusic-plugin-dev 修改当前播放规则插件。用户把标题以「[优先]」开头的歌曲加入队列时，
+将它安排为下一首。普通标题和未授权时沿用原入队位置。
+请同步修改 tests/hooks.json，覆盖这三种情况，实际运行测试并给出生成的 JS 路径。
+```
+
+**3. 测试并构建。** 在这个工程运行以下命令。`npm test` 执行模板的离线 Hook 场景，`validate` 检查上一步生成的 `dist/plugin.js`。
+
+```sh
+npm test
+npm run check:compat
+npm run typecheck
+npm run build
+npm run validate
+```
+
+在支持 v3 的澜音里做最后一次验证。运行 `npm run dev`，等待 `CERU_BUILD_READY`，在 **设置 → 插件管理 → 管理设置 → 本地开发** 开启 **插件开发者模式**，点击 **添加本地 JS 文件**。选择终端给出的成品路径，分别用带前缀和普通标题的歌曲执行“加入队列”，核对授权和撤权后的顺序。[音源入门实战](https://ceru.docs.shiqianjiang.cn/guide/plugins/v3/ai-development.html) · [模板目录](https://github.com/CeruMusic/CeruMusic-Plugin-Template#模板目录)
+
+## 工具链与版本
+
 新工程提供 `npm run check:compat`，可在构建前检查目标宿主的 API、组件库版本与播放器区域契约。检查范围与 `--host` 用法见[兼容性检查](docs/COMPATIBILITY.md)。
 
 **v3.0.0 工具链已发布**：使用 `npx create-ceru-plugin@3.0.0` 创建工程。v3 插件需要支持 v3 的 2.5.0 宿主；桌面软件正式 Release 按用户要求暂缓，当前使用本地测试版。旧版宿主的作者可用 `npx create-ceru-plugin@0.3.16` 或 `@legacy-v2`。离线作者套件见 [v3.0.0 Release](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/releases/tag/v3.0.0)，源码构建和本地验收记录仍保留。
