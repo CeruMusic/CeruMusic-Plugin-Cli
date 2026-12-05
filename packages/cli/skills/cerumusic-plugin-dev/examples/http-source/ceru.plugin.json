@@ -1,0 +1,22 @@
+{
+  "manifest": {
+    "manifestVersion": 3,
+    "id": "tutorial.fixture-catalog",
+    "name": "Fixture catalog",
+    "version": "0.1.0",
+    "engines": { "hostApi": "^3.0.0", "logicRuntime": "ceru-js@1" },
+    "entry": { "logic": { "module": "logic.main" } },
+    "provides": {
+      "providers": [{ "id": "fixture", "name": "Fixture catalog", "protocols": ["music.search@1"] }]
+    },
+    "uses": {
+      "permissions": [
+        { "key": "catalog-http", "name": "network.request", "reason": "Read the tutorial catalog over HTTP" },
+        { "key": "catalog-local", "name": "network.private", "reason": "Reach the tutorial server on this computer" }
+      ]
+    }
+  },
+  "config": { "apiOrigin": "http://127.0.0.1:47831/" },
+  "entries": { "logic.main": "src/index.js" },
+  "output": "dist/plugin.js"
+}

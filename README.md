@@ -13,7 +13,9 @@ npm install
 npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --agent codex
 ```
 
-使用 Claude Code 时，把 `--agent codex` 换成 `--agent claude-code`。加 `--global` 可在多个工程中使用。手动安装到 Codex 时，将本仓库完整的 `packages/cli/skills/cerumusic-plugin-dev/` 复制到工程的 `.agents/skills/` 下，保留其中的 `references/` 和 `agents/`。
+使用 Claude Code 时，把 `--agent codex` 换成 `--agent claude-code`。加 `--global` 可在多个工程中使用。手动安装到 Codex 时，将本仓库完整的 `packages/cli/skills/cerumusic-plugin-dev/` 复制到工程的 `.agents/skills/` 下，包括 `references/`、`examples/` 和 `agents/`。
+
+**助手和语言。** 在 Codex 的对话中可以输入 `$cerumusic-plugin-dev`，在 Claude Code 中可以输入 `/cerumusic-plugin-dev`。对于能读取项目文件的其他助手，可以直接请它读取技能目录的 `SKILL.md`，再按任务打开相对链接中的参考文件。提示词可用中文或英文，例如 “Use cerumusic-plugin-dev to build a playlist importer. Ask me what the input looks like, then help me test and release it.” 插件本身支持 JS 与 TS，已有项目沿用原语言。
 
 **2. 在插件工程里给助手一个可验证的需求。** 用 Codex 打开 `my-play-rule`，在新会话中发送下面的提示词。
 
@@ -22,6 +24,10 @@ npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --age
 将它安排为下一首。普通标题和未授权时沿用原入队位置。
 请同步修改 tests/hooks.json，覆盖这三种情况，实际运行测试并给出生成的 JS 路径。
 ```
+
+只有初步想法时，也可以说「我想做一个澜音插件，请先帮我理清需求」。助手会从用户入口和验收用例开始，再选择模板。如果目标包括上线，说明发布到自己的下载页、GitHub Release，还是社区订阅。技能会指导助手核对最终文件、下载地址和 SHA-256，并用下载件复验。[需求示例](./packages/cli/skills/cerumusic-plugin-dev/references/intake.md) · [上线与回读验证](./packages/cli/skills/cerumusic-plugin-dev/references/release.md)
+
+**从一份能运行的示例开始。** 让助手选一个和需求最接近的例子，在空工程里复现输入和预期结果，再替换成自己的数据。三个示例都使用原创演示数据。HTTP 示例附带只监听本机的 Node 服务，可以直接看一条请求怎样变成桌面搜索结果。[文本导入与去重](./packages/cli/skills/cerumusic-plugin-dev/references/import.md#fixture) · [本地 HTTP 请求与分页](./packages/cli/skills/cerumusic-plugin-dev/references/network.md#fixture) · [侧栏按钮与视图状态](./packages/cli/skills/cerumusic-plugin-dev/references/views.md#fixture)
 
 **3. 测试并构建。** 在这个工程运行以下命令。`npm test` 执行模板的离线 Hook 场景，`validate` 检查上一步生成的 `dist/plugin.js`。
 
@@ -39,7 +45,7 @@ npm run validate
 
 新工程提供 `npm run check:compat`，可在构建前检查目标宿主的 API、组件库版本与播放器区域契约。检查范围与 `--host` 用法见[兼容性检查](docs/COMPATIBILITY.md)。
 
-**v3.0.0 工具链已发布**：使用 `npx create-ceru-plugin@3.0.0` 创建工程。v3 插件需要支持 v3 的 2.5.0 宿主；桌面软件正式 Release 按用户要求暂缓，当前使用本地测试版。旧版宿主的作者可用 `npx create-ceru-plugin@0.3.16` 或 `@legacy-v2`。离线作者套件见 [v3.0.0 Release](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/releases/tag/v3.0.0)，源码构建和本地验收记录仍保留。
+上面的教程使用 `create-ceru-plugin@3.0.1` 和支持 v3 的澜音 2.6.1 桌面。面向旧版宿主的作者可用 `npx create-ceru-plugin@0.3.16` 或 `@legacy-v2`。早期的离线作者套件见 [v3.0.0 Release](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/releases/tag/v3.0.0)。
 
 要做播放规则，选择 `--template playback-hook --lang ts`（也支持 js），安装后运行 `npm test`。可编辑 `tests/hooks.json` 新增场景。每个场景会在新 worker 中用真实 v3 契约执行，失败会报告场景名；不连接实际播放器。`npm run dev` 用于在桌面开发模式中复验。 详见[播放与队列拦截指南](docs/OPERATIONS.md)。
 
@@ -47,7 +53,7 @@ npm run validate
 
 这是 v3 协议的本地开发工具链。旧插件仍由冻结的 v2 环境运行，v3 的安装包容器版本仍为 2。
 
-v3.0.0 与冻结 v2 维护版 0.3.16 均已发布，npm 官方标签分别为 `latest` 和 `legacy-v2`。源码联调运行 `npm ci`、`npm run build`、`npm run pack:all`；历史本地验收见 `docs/v3-local-qa.md`。
+源码联调运行 `npm ci`、`npm run build`、`npm run pack:all`。历史本地验收见 `docs/v3-local-qa.md`。
 
 v2 项目可使用冻结的 CLI `0.3.16`，或按 [v3 清单与迁移指南](docs/MANIFEST-V3.md) 在副本中执行 `ceru-plugin migrate`。
 

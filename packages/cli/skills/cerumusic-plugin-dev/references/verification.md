@@ -1,4 +1,4 @@
-# 验收、排错与版本迁移
+# Verification · 桌面验收与排错
 
 ## 从成品到桌面
 
@@ -27,16 +27,6 @@
 | 组件构建拒绝某个依赖 | 看构建报错指向的视图入口和依赖。宿主组件使用受支持的 SDK、Vue、TDesign 接口。普通独立前端可使用 Web 视图 | 选择匹配的视图种类，重新编译并在目标桌面打开 |
 | 凭据或网络权限报错 | 对照清单 `key` 与调用的 `permissionKey`，检查私网授权、账号绑定的 origin 和实际连接 ID | 从用户入口授权，再测撤权和另一账号。日志中保留状态和方法，删去令牌、Cookie、签名 URL |
 
-## 维护旧版或迁移 v2
+**Report the tested layer.** Record the CLI and target desktop version, fresh artifact path, input and observed output. For JS templates with `checkJs: false`, a passing typecheck does not prove every callback's shape. For either language, exercise a real operation or a bounded fixture. If the behavior needs a logged-in account or desktop UI and only an offline scenario was available, identify that exact untested step.
 
-需要兼容澜音 2.0–2.4 系列时，保留 v2 产物和它的更新渠道。维护 v2 可使用 `create-ceru-plugin@0.3.16`。支持 v3 的双运行时桌面可继续加载对应的 v2 成品。先确认用户要修旧版还是交付新的 v3 版本。
-
-迁移时从已有 v3 工程调用本地 CLI，目标放在旧工程的副本或独立分支。示例中 `../my-v2-copy` 是该副本。
-
-```sh
-npx --no-install ceru-plugin migrate --project ../my-v2-copy
-```
-
-迁移命令处理清单。检查 `modules.logic/share/surfaces → entry.logic/share/views`、`contributes → provides/ui`、`permissions → uses.permissions`。手动升级副本的 CLI/SDK 与锁文件，将旧的顶层 Provider 方法改为 `tracks.search` 等分组方法。遇到旧 `schema` 视图或账号菜单时，按功能重建 v3 视图或账号声明。单文件校验可能显示 `sourceFormat: "exports-v2"`，插件协议以 `manifestVersion` 为准。
-
-原位升级测试用相同的插件 ID、新版本号和备份过的测试数据。先在旧版保存一项设置，再装新版本验证读取和迁移。扩大权限范围后复查授权。向使用者交付构建的单文件和安装说明。要投稿到社区目录时，再按对应版本准备索引资料。[迁移指南](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/docs/MANIFEST-V3.md) · [社区投稿约定](https://github.com/CeruMusic/CeruMusic-Plugin-Template/blob/main/CONTRIBUTING.md)
+**Source check.** [CLI commands](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/cli/src/index.ts) · [Compatibility target selection](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/cli/src/compatibility.ts) · [Desktop development files](https://github.com/timeshiftsauce/CeruMusic/blob/v2.6.1/src/main/services/plugin/devMode.ts)

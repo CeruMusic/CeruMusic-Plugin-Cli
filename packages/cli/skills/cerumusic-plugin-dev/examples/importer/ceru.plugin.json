@@ -1,0 +1,22 @@
+{
+  "manifest": {
+    "manifestVersion": 3,
+    "id": "tutorial.fixture-import",
+    "name": "Fixture text import",
+    "version": "0.1.0",
+    "engines": { "hostApi": "^3.0.0", "logicRuntime": "ceru-js@1" },
+    "entry": { "logic": { "module": "logic.main", "activation": ["onCommand:open-import"] } },
+    "provides": {
+      "importers": [{
+        "id": "text-list",
+        "title": "Fixture text import",
+        "description": "Import invented track metadata",
+        "placeholder": "ID|title|artist;ID|title|artist"
+      }],
+      "actions": [{ "id": "open-import", "title": "Open fixture import" }]
+    },
+    "ui": { "menus": [{ "id": "fixture-menu", "title": "Fixture text import", "slot": "playlist.import", "commandId": "open-import" }] }
+  },
+  "entries": { "logic.main": "src/index.js" },
+  "output": "dist/plugin.js"
+}

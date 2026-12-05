@@ -1,0 +1,18 @@
+{
+  "manifest": {
+    "manifestVersion": 3,
+    "id": "tutorial.fixture-page",
+    "name": "Fixture page",
+    "version": "0.1.0",
+    "engines": { "hostApi": "^3.0.0", "logicRuntime": "ceru-js@1" },
+    "entry": {
+      "logic": { "module": "logic.main" },
+      "views": [{ "id": "sample-view", "kind": "component", "module": "view.sample" }]
+    },
+    "provides": { "actions": [{ "id": "sample-label", "title": "Show fixture label" }] },
+    "ui": { "pages": [{ "id": "sample-page", "title": "Fixture page", "mount": "sidebar", "view": "sample-view" }] }
+  },
+  "framework": "vue",
+  "entries": { "logic.main": "src/index.js", "view.sample": "src/Sample.vue" },
+  "output": "dist/plugin.js"
+}
