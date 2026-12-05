@@ -135,6 +135,8 @@ export const CONTRACT = {
   'services.rooms.leave': { permission: 'rooms.control', keyIndex: 0 },
   'services.rooms.requestTrack': { permission: 'rooms.control', keyIndex: 1 },
   'services.devices.list': { permission: 'devices.control', keyIndex: 0 },
+  'services.devices.refreshDlna': { permission: 'devices.control', keyIndex: 0 },
+  'services.devices.disconnectDlna': { permission: 'devices.control', keyIndex: 1 },
   'services.devices.select': { permission: 'devices.control', keyIndex: 1 },
   'services.ai.generate': { permission: 'ai.use', keyIndex: 1 },
   'services.tasks.schedule': { permission: 'background.run', keyIndex: 1 },

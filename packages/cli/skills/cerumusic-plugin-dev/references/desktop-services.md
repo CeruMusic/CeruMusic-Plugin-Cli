@@ -36,4 +36,13 @@ Use the returned file handle for the read. Test with a UTF-8 file containing exa
 | Read config or account state | `ctx.config.get()` reads effective configuration. Store mutable preferences in storage. `ctx.account` accesses the desktop user's session. `ctx.accounts` manages the plugin's own upstream connections. |
 | Use other host services | For favorites, history, local music, clipboard, settings, downloads, devices, rooms, AI, window controls, tasks and hotkeys, inspect the specific method on `HostServices`, its availability and its permission declaration. Register user-triggered callbacks with the matching action ID. For hotkeys, retain and dispose the registration. |
 
-[SDK signatures](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/sdk/src/services.ts) · [Permission per method](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/core/src/contract.ts) · [Storage key and ACL types](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/sdk/src/storage.ts) · [Desktop service wiring](https://github.com/timeshiftsauce/CeruMusic/blob/v2.6.1/src/main/services/plugin/hostServices.ts)
+[SDK signatures](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.3/packages/sdk/src/services.ts) · [Permission per method](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.3/packages/core/src/contract.ts) · [Storage key and ACL types](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.3/packages/sdk/src/storage.ts) · [Desktop service wiring](https://github.com/timeshiftsauce/CeruMusic/blob/v2.6.1/src/main/services/plugin/hostServices.ts)
+
+## DLNA discovery and disconnect
+
+Check `(await ctx.capabilities.get('devices')).methods` before using the desktop DLNA controls.
+With a `devices.control` permission key, `await ctx.devices.refreshDlna(call)` waits for an active scan
+and returns the DLNA outputs. `ctx.devices.list(call)` lists local and DLNA outputs without starting a scan.
+Use the returned opaque ID with `ctx.devices.select(id, call)`. New hosts mark the active output
+with `selected: true`. To return to local playback call `ctx.devices.disconnectDlna(id, call)` with
+that DLNA ID. A stale ID returns false and leaves the currently selected device alone.

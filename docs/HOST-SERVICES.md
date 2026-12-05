@@ -358,6 +358,8 @@ SDK 还提供 `ctx.library.playlists.list/getTracks/import`，供确实需要直
 | `services.rooms.requestTrack` | rooms.control |
 | `services.devices.list` | devices.control |
 | `services.devices.select` | devices.control |
+| `services.devices.refreshDlna` | devices.control |
+| `services.devices.disconnectDlna` | devices.control |
 | `services.ai.generate` | ai.use |
 | `services.tasks.schedule` | background.run |
 | `services.tasks.cancel` | background.run |

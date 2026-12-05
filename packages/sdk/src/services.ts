@@ -90,6 +90,7 @@ export interface AudioDevice {
   name: string
   kind: 'local' | 'dlna'
   available: boolean
+  selected?: boolean
 }
 export interface ShareDescriptor {
   version: 1
@@ -284,6 +285,8 @@ export interface HostServices {
   devices: {
     list(call: ServiceCall): Promise<AudioDevice[]>
     select(id: string, call: ServiceCall): Promise<void>
+    refreshDlna(call: ServiceCall): Promise<AudioDevice[]>
+    disconnectDlna(id: string, call: ServiceCall): Promise<boolean>
   }
   ai: {
     generate(
