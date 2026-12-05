@@ -1,9 +1,11 @@
 import vm from 'node:vm'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { parentPort } from 'node:worker_threads'
 import { readFile } from 'node:fs/promises'
 import { randomBytes, randomUUID, createCipheriv, createDecipheriv, getCiphers } from 'node:crypto'
 import { assertStreamSpec } from '@shiqianjiang/ceru-plugin-sdk'
 import { chacha20 } from './chacha20.js'
+const invocation = new AsyncLocalStorage<string>()
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 let context: vm.Context
 let generation = ''
@@ -82,6 +84,8 @@ parentPort!.on('message', async (message) => {
           streamInputs.set(message.data.id, buffer)
           streamReplies.add(message.data.id)
           deliver({ ...message, data: { ...message.data, buffer: undefined } })
+        } else if (message.type === 'invoke') {
+          invocation.run(message.data.id, () => deliver(message))
         } else deliver(message)
       }
       return
@@ -95,6 +99,7 @@ parentPort!.on('message', async (message) => {
             if (typeof encoded !== 'string' || encoded.length > 8 * 1024 * 1024)
               throw new Error('Host message too large')
             const { kind, value } = JSON.parse(encoded)
+            if (kind === 'operation.current') return JSON.stringify({ value: invocation.getStore() ?? null })
             if (kind === 'message.take') {
               const text = incoming
               incoming = undefined

@@ -363,6 +363,8 @@ export const MANIFEST_SCHEMA = object(
               },
               ['label', 'backgroundColor', 'textColor'],
             ),
+            executionProfile: { enum: ['node-vm', 'renderer'] },
+            pluginActions: { type: 'array', maxItems: 16, uniqueItems: true, items: id },
             bootstrap: id,
             runtime: { const: 'ceru-js@1' },
             projectableProtocols: strings,
@@ -467,6 +469,7 @@ export const MANIFEST_SCHEMA = object(
             id,
             slot: {
               enum: [
+                'host.resident',
                 'home.header',
                 'home.content.before',
                 'home.content.after',
@@ -573,7 +576,10 @@ export function validateManifest(value: unknown): asserts value is PluginManifes
         (error?.instancePath ?? '') +
         (field ? '/' + field : '') +
         ': ' +
-        (error?.message ?? 'invalid field'),
+        (error?.message ?? 'invalid field') +
+        (error?.keyword === 'additionalProperties' ? ' — remove the unknown field or check its spelling' :
+          error?.keyword === 'required' ? ' — add the missing field here' :
+          error?.keyword === 'enum' ? ' — expected one of ' + JSON.stringify(error.params.allowedValues) : ''),
     )
   }
   const manifest = value as unknown as PluginManifest
@@ -602,13 +608,14 @@ export function validateManifest(value: unknown): asserts value is PluginManifes
   const views = new Map(entry.views?.map((view) => [view.id, view]))
   const actions = new Set(provides?.actions?.map((action) => action.id))
   const providers = new Set(provides?.providers?.map((provider) => provider.id))
-  for (const view of views.values()) {
+  for (const [index, view] of (entry.views ?? []).entries()) {
     if (view.kind === 'native') {
       ensure(entry.logic, 'Native views require a logic module')
-      ensure(actions.has(view.module), 'Missing native render action: ' + view.module)
+      ensure(actions.has(view.module), 'Missing native render action: ' + view.module + ' at entry.views[' + index + '].module — declare it in provides.actions')
     }
-    for (const action of Object.values(view.lifecycle ?? {}))
-      ensure(actions.has(action), 'Unknown surface lifecycle action: ' + action)
+    for (const [field, action] of Object.entries(view.lifecycle ?? {}))
+      ensure(actions.has(action), 'Unknown surface lifecycle action: ' + action +
+        ' at entry.views[' + index + '].lifecycle.' + field + ' — declare it in provides.actions')
   }
   for (const item of [
     ...(provides?.accounts ?? []),
@@ -618,8 +625,9 @@ export function validateManifest(value: unknown): asserts value is PluginManifes
   ]) {
     if (item.view) ensure(views.has(item.view), 'Unknown view: ' + item.view)
   }
-  for (const menu of ui?.menus ?? [])
-    ensure(actions.has(menu.commandId), 'Unknown menu command: ' + menu.commandId)
+  for (const [index, menu] of (ui?.menus ?? []).entries())
+    ensure(actions.has(menu.commandId), 'Unknown menu command: ' + menu.commandId +
+      ' at ui.menus[' + index + '].commandId — declare it in provides.actions')
   for (const item of [...(provides?.providers ?? []), ...(ui?.pages ?? [])]) {
     if (item.when?.predicate) {
       ensure(entry.logic, 'Visibility predicates require a logic module')
@@ -719,6 +727,12 @@ export function validateManifest(value: unknown): asserts value is PluginManifes
         uses?.permissions?.some((item) => item.name === 'ui.styles.global'),
       'Application styles require ui.styles.global',
     )
+  }
+  for (const [index, adapter] of (provides?.guestAdapters ?? []).entries()) {
+    for (const action of adapter.pluginActions ?? []) {
+      ensure(actions.has(action), 'Unknown guest action ' + action + ' at provides.guestAdapters[' + index + '].pluginActions — declare it in provides.actions')
+      ensure(manifest.guestPolicy?.allowedCapabilities.includes('plugin.invoke'), 'Guest action forwarding requires guestPolicy.allowedCapabilities to include plugin.invoke')
+    }
   }
   if (provides?.guestAdapters?.length)
     ensure(manifest.guestPolicy, 'guestPolicy is required for a guest adapter')

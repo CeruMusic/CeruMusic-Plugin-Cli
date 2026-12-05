@@ -404,7 +404,12 @@ export interface SurfaceContext extends Pick<PluginContext, 'host' | 'utils' | '
   close(): Promise<void>
   subscribe(handler: (state: JsonObject) => void): Disposable
 }
-export interface GuestContext extends Pick<PluginContext, 'host' | 'utils'>, GuestBootstrapAPI {
+export interface GuestContext extends Pick<PluginContext, 'utils'>, GuestBootstrapAPI {
+  readonly host: PluginContext['host'] & {
+    hostKind: 'node-vm' | 'renderer'
+    isSecureContext: boolean
+    origin: string | null
+  }
   readonly guestId: string
   expose(name: string, value: unknown): void
   invokeHost(method: string, input: JsonValue): Promise<JsonValue>

@@ -31,3 +31,7 @@ await core.importPlaylist('import.tx', value, undefined, 100, operation)
 ```
 
 插件仍然只需要导出 `manifest`、`activate` 和可选的 `surfaces`。Core 不要求使用 CLI。
+
+## Guest profiles in 3.1.0
+
+A host can pass `createRendererGuest` to `GuestStore` for adapters declaring `executionProfile: 'renderer'`. `rendererGuestResources` prepares the verified local bootstrap, runtime and import. The host owns browser isolation, navigation, network restrictions and cancellation. The default profile remains `node-vm`. Parent action forwarding requires an adapter allowlist, the `plugin.invoke` capability and an individual Guest grant.

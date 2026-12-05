@@ -154,7 +154,7 @@ async function boot(data: any) {
     },
     events: { on: subscribe },
     actions: { register: (id: string, handler: (...args: any[]) => any) => {
-      if (!manifest.provides?.actions?.some((item: any) => item.id === id)) throw Error('Undeclared action')
+      if (!manifest.provides?.actions?.some((item: any) => item.id === id)) throw Error('Undeclared action: ' + id + ' — declare this id in ceru.plugin.json at provides.actions, then rebuild the plugin')
       return register('actions:' + id, handler)
     } },
     server: {

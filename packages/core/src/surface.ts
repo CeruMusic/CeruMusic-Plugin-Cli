@@ -40,7 +40,7 @@ export class SurfaceSession {
 
   async invoke(action: string, input: JsonValue = {}): Promise<unknown> {
     if (this.closed) throw new Error('Surface is closed')
-    if (!this.actions.has(action)) throw new Error('Undeclared surface action: ' + action)
+    if (!this.actions.has(action)) throw new Error('Undeclared surface action: ' + action + ' — declare it in ceru.plugin.json at provides.actions and register the handler in Logic')
     if (this.pending.size >= 32 || JSON.stringify(input).length > 128 * 1024)
       throw new Error('Surface request exceeds limit')
     const controller = new AbortController()

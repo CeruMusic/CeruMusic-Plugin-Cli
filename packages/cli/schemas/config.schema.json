@@ -624,6 +624,21 @@
                     ],
                     "additionalProperties": false
                   },
+                  "executionProfile": {
+                    "enum": [
+                      "node-vm",
+                      "renderer"
+                    ]
+                  },
+                  "pluginActions": {
+                    "type": "array",
+                    "maxItems": 16,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+                    }
+                  },
                   "bootstrap": {
                     "type": "string",
                     "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
@@ -1375,6 +1390,7 @@
                   },
                   "slot": {
                     "enum": [
+                      "host.resident",
                       "home.header",
                       "home.content.before",
                       "home.content.after",

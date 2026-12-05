@@ -33,6 +33,7 @@ export interface ProviderDeclaration {
   connectionMode?: 'none' | 'single' | 'multiple'
 }
 export type UISlotName =
+  | 'host.resident'
   | 'home.header'
   | 'home.content.before'
   | 'home.content.after'
@@ -178,6 +179,8 @@ export interface GuestAdapterDeclaration {
   format: string
   badge?: { label: string; backgroundColor: string; textColor: string }
   compatibilityProfile: string
+  executionProfile?: 'node-vm' | 'renderer'
+  pluginActions?: string[]
   bootstrap: string
   runtime: string
   projectableProtocols: string[]

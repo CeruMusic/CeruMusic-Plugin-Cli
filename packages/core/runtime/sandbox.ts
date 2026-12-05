@@ -275,6 +275,7 @@ function registerServiceJob(job: Promise<unknown>) {
   void job.catch(error => console.error(error))
 }
 const operations = new Map<string, AbortController>()
+const actionContexts = new Map<string, import('../../sdk/src/index').OperationContext>()
 const subscriptions = new Set<(state: any) => void>()
 const hostEvents = new Map<string, Set<(value: any) => void>>()
 const lifecycleListeners = new Map<string, Set<(...args: any[]) => unknown>>()
@@ -534,7 +535,12 @@ function context() {
   }
   if (initialized.kind === 'guest')
     return {
-      host: base.host,
+      host: Object.freeze({
+        ...base.host,
+        hostKind: initialized.hostKind ?? 'node-vm',
+        isSecureContext: globalThis.isSecureContext === true,
+        origin: initialized.hostKind === 'renderer' ? globalThis.location.origin : null,
+      }),
       utils: base.utils,
       guestId: initialized.guest?.id ?? 'development-guest',
       scriptInfo: initialized.guest?.info ?? {},
@@ -749,7 +755,7 @@ function context() {
     actions: {
       register: (id: string, handler: any) => {
         if (!declared.provides?.actions?.some((p: any) => p.id === id))
-          throw new Error('Undeclared action: ' + id)
+          throw new Error('Undeclared action: ' + id + ' — declare this id in ceru.plugin.json at provides.actions, then rebuild the plugin')
         actions.set(id, handler)
         send('register', { kind: 'action', id })
         return () => {
@@ -902,7 +908,8 @@ function exposeModuleContext(ctx: ReturnType<typeof context>) {
     '@ceru/crypto': cryptoTools,
     '@ceru/compression': compressionTools,
     '@ceru/encoding': encodingTools,
-    '@ceru/legacy-http': { createLegacyHttpBridge },
+    '@ceru/legacy-http': { createLegacyHttpBridge: (host: any) =>
+      createLegacyHttpBridge(host, () => actionContexts.get(binary?.currentOperation?.())) },
   }
   if (initialized.kind === 'logic')
     Object.assign(builtinModules, {
@@ -1180,6 +1187,7 @@ window.addEventListener('message', async (event) => {
                 ? lyricConverters.get(target)?.[method]
                 : providerMethod(providers.get(target), method)
       if (typeof fn !== 'function') throw new Error('Method is not registered')
+      if (kind === 'action') actionContexts.set(id, operation as import('../../sdk/src/index').OperationContext)
       const value = await fn(...args, operation)
       send('invoke-result', { id, value })
     } catch (error) {
@@ -1191,6 +1199,7 @@ window.addEventListener('message', async (event) => {
       })
     } finally {
       clearTimeout(timeout)
+      actionContexts.delete(id)
       operations.delete(id)
     }
   }

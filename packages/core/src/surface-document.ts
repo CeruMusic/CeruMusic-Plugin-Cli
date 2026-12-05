@@ -78,7 +78,7 @@ export async function createWebSurfaceDocument(
     },
     html:
       '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-      "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'\">" +
+      "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src data:" + (surface.kind === 'web' ? ' blob:' : '') + "; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'\">" +
       '<style>html,body{margin:0}</style><div id="plugin-root"></div>' +
       runtime +
       (surface.kind === 'component' ? (await (componentRuntime ??= readFile(new URL('../assets/component-view.js.gz', import.meta.url)).then(bytes => '<script id="ceru-component-runtime" type="application/octet-stream">' + bytes.toString('base64') + '</script>'))) + script('const runtimeReady=('+loadComponentRuntime.toString()+')();globalThis.__ceruStart(async (...args)=>{await runtimeReady;return __ceruComponentView.mount('+code+','+JSON.stringify(surfaceId)+','+JSON.stringify(sessionId)+desktopArgs+')(...args)});') : script('globalThis.__ceruStart(' + code + ');')),

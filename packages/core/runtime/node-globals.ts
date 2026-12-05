@@ -9,6 +9,7 @@ const native = (kind: string, value: any) => {
   return result.value
 }
 ;(globalThis as any).__ceruBinary = {
+  currentOperation: () => native('operation.current', null),
   cipher(
     mode: string,
     algorithm: string,

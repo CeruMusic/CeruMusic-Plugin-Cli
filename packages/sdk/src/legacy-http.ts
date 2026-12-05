@@ -10,7 +10,7 @@ export interface LegacyOptions {
   [key: string]: unknown
 }
 
-export function createLegacyHttpBridge(host: PluginContext) {
+export function createLegacyHttpBridge(host: PluginContext, activeOperation?: () => OperationContext | undefined) {
   const client = createHttpClient(host, {
     permissionKey: 'network',
     requestPermission: true,
@@ -41,7 +41,7 @@ export function createLegacyHttpBridge(host: PluginContext) {
   const ensurePermission = client.authorize
 
   function httpFetch(address: string, options: LegacyOptions = {}) {
-    const operation = current
+    const operation = activeOperation?.() ?? current
     let cancelled = false
     const promise = (async () => {
       if (!operation) throw new Error('请求缺少操作上下文')

@@ -3771,6 +3771,7 @@
     return result.value;
   };
   globalThis.__ceruBinary = {
+    currentOperation: () => native("operation.current", null),
     cipher(mode, algorithm, key, iv, options = {}) {
       const encode = (value) => typeof value === "string" ? value : import_buffer.Buffer.from(value).toString(options.encoding ?? "hex");
       const id = native("cipher.create", {
