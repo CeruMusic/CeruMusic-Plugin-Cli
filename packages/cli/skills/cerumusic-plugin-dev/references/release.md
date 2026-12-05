@@ -14,6 +14,20 @@ Begin with the user's agreed channel and the JS that passed acceptance. This wor
 
 4. In the author's plugin README or release notes, describe the feature, where to find it in the desktop, compatible versions tested, required grants and their purpose, how users configure their own accounts if relevant, install/update steps, and a feedback link. Identify any untested platform or external service. Confirm licenses for bundled resources.
 
+## When the author signs a release · 作者签名与定向交付
+
+Use the author's existing publisher key for routine updates. For a first local rehearsal only, generate a fresh pair in a private directory outside the project. Run these commands from the practice project, substituting the actual key prefix and artifact path:
+
+```sh
+npx --no-install ceru-plugin keygen --out ../practice-keys/publisher
+npx --no-install ceru-plugin sign dist/plugin.js --key ../practice-keys/publisher.private.pem --out dist/plugin.signed.js
+npx --no-install ceru-plugin validate dist/plugin.signed.js --trusted-key ../practice-keys/publisher.public.pem --json
+```
+
+Expect `signature: "verified-trusted"` for that public key and `personalized: false`. Deliver and hash the signed file. A recipient verifies the publisher against a public key obtained through a trusted channel. Keep private keys outside the plugin and its repository.
+
+For an explicitly requested per-recipient delivery, the publisher uses `template` with its private key and the authorized issuer's **public** key. The issuer uses `issue` with its own **private** key and the recipient's configuration. Validate that output and check `personalized: true`. Its recipient can read the delivered config. Keep individualized files in the agreed private channel. [CLI flags and implementation](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/cli/src/index.ts)
+
 ## Deliver through the chosen channel · 选择发放渠道
 
 | User's destination | Action and completion evidence |
@@ -46,3 +60,5 @@ Submit the scoped contribution with the actual tests, permissions, version and a
 4. Hand off the usable URL or private delivery path, version, digest, installation entry point and observed result. Distinguish “artifact built”, “submitted for review”, “published and downloadable” and “downloaded copy tested in desktop”. Keep any outstanding verification explicit.
 
 **Source check.** [CLI validate and sign](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/cli/src/index.ts) · [Desktop installation and upgrade procedure](https://github.com/timeshiftsauce/CeruMusic/blob/v2.6.1/docs/guide/plugins/v3/publishing.md)
+
+For an in-plugin update prompt, Logic can call `ctx.ui.pluginUpdate.request({ version, url, notes })` using the approved release URL. Inspect the returned `accepted`, `updated` and optional `queued`. Report an installed update only after the host confirms installation. Verify the actual installed version and migrated state after the update. [SDK update receipt](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/sdk/src/index.ts)

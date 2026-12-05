@@ -40,3 +40,26 @@ For a real service replace this row mapping only after checking its documented p
 **Verify.** Test an empty but well-formed page, a non-2xx status, a malformed payload and cancellation. When targeting a desktop with binary HTTP support, `responseType: 'arraybuffer'` selects binary data on the low-level response's `body`. Respect the target host's binary size limit and use its media pipeline for full audio.
 
 **Source check.** [HTTP client, authorize and request](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/sdk/src/http.ts) · [Host dispatch and deadlines](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/core/src/dispatch.ts) · [Desktop HTTP handler](https://github.com/timeshiftsauce/CeruMusic/blob/v2.6.1/src/main/services/plugin/shared/DesktopPluginHost.ts) · [Credential origin checks](https://github.com/timeshiftsauce/CeruMusic/blob/v2.6.1/src/main/services/plugin/accounts/requestBinding.ts)
+
+<a id="sockets"></a>
+
+## WebSocket and Socket.IO · 实时连接
+
+First ask which protocol and event schema the service specifies. Native WebSocket connects with `kind: 'websocket'`, receives text on `message` and sends with `socket.send`. Socket.IO connects with `kind: 'socket.io'`, an HTTP(S) origin and the service's documented path. Its event callbacks receive an array of arguments. The SDK's native WebSocket has no automatic reconnect; Socket.IO supports bounded reconnection.
+
+**Logic fragment.** Inside a user-triggered connection action, take `endpoint` from the authorized service's configuration and `operation` from the current handler. Declare and grant `network.socket` under key `live-feed`. A private destination also needs the target desktop's private-network grant.
+
+```js
+const socket = await ctx.sockets.connect({
+  kind: 'websocket', url: endpoint, permissionKey: 'live-feed', operation,
+})
+const off = socket.on('message', payload => {
+  if (payload === 'fixture-ready') ctx.log.info('Fixture ready')
+})
+ctx.effects.add(async () => {
+  await off()
+  await socket.disconnect()
+})
+```
+
+When the button can run more than once, keep the active connection and its cleanup in Logic. Reuse or close it before starting another connection. Test the agreed payload, disconnect, revoke permission and reopen the page. Confirm one delivery per event. [SDK socket signatures](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/packages/sdk/src/sockets.ts)

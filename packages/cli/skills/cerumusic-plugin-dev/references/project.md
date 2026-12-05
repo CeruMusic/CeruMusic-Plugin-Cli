@@ -1,6 +1,8 @@
 # Project, identifiers and build · 工程、标识符与构建
 
-For an existing plugin start from its manifest, lockfile and mapped source. For a new v3 project choose the template in the task table and run the scaffold from its parent directory. Example for a TypeScript source plugin:
+For an existing plugin start from its manifest and entry point. A hand-written v3 JS file can export a static `exports.manifest`, a Logic entry `exports.activate` and any `exports.surfaces`. Preserve that format when fixing a single-file plugin. The host resolves a fixed set of built-in module names. Bundle third-party dependencies when the published file needs them. [Hand-written v3 fixture](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/examples/handwritten/plugin.js) · [Host modules](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.1/docs/HOST-SERVICES.md)
+
+For a scaffolded project inspect the lockfile and mapped source. For a new v3 project choose the template in the task table and run the scaffold from its parent directory. Example for a TypeScript source plugin:
 
 ```sh
 npx --yes create-ceru-plugin@3.0.1 my-source --template source --lang ts

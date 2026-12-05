@@ -27,7 +27,7 @@ npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --age
 
 只有初步想法时，也可以说「我想做一个澜音插件，请先帮我理清需求」。助手会从用户入口和验收用例开始，再选择模板。如果目标包括上线，说明发布到自己的下载页、GitHub Release，还是社区订阅。技能会指导助手核对最终文件、下载地址和 SHA-256，并用下载件复验。[需求示例](./packages/cli/skills/cerumusic-plugin-dev/references/intake.md) · [上线与回读验证](./packages/cli/skills/cerumusic-plugin-dev/references/release.md)
 
-**从一份能运行的示例开始。** 让助手选一个和需求最接近的例子，在空工程里复现输入和预期结果，再替换成自己的数据。三个示例都使用原创演示数据。HTTP 示例附带只监听本机的 Node 服务，可以直接看一条请求怎样变成桌面搜索结果。[文本导入与去重](./packages/cli/skills/cerumusic-plugin-dev/references/import.md#fixture) · [本地 HTTP 请求与分页](./packages/cli/skills/cerumusic-plugin-dev/references/network.md#fixture) · [侧栏按钮与视图状态](./packages/cli/skills/cerumusic-plugin-dev/references/views.md#fixture)
+**从一份能运行的示例开始。** 让助手选一个和需求最接近的例子，在空工程里复现输入和预期结果，再替换成自己的数据。HTTP 示例附带只监听本机的 Node 服务。WASM 示例附带可读的 WAT 源码和编译好的模块，从侧栏按钮即可核对计算结果。[文本导入与去重](./packages/cli/skills/cerumusic-plugin-dev/references/import.md#fixture) · [本地 HTTP 请求与分页](./packages/cli/skills/cerumusic-plugin-dev/references/network.md#fixture) · [侧栏按钮与视图状态](./packages/cli/skills/cerumusic-plugin-dev/references/views.md#fixture) · [嵌入 WASM](./packages/cli/skills/cerumusic-plugin-dev/references/wasm.md)
 
 **3. 测试并构建。** 在这个工程运行以下命令。`npm test` 执行模板的离线 Hook 场景，`validate` 检查上一步生成的 `dist/plugin.js`。
 
