@@ -71,6 +71,8 @@ export interface PluginManifestV3 {
   engines: {
     hostApi: string
     logicRuntime: string
+    /** Optional SemVer range of required CeruMusic desktop version (e.g. ">=2.7.0"). */
+    ceruMusic?: string
     libraries?: Partial<Record<'vue' | 'react' | 'react-dom', string>>
   }
 
@@ -97,6 +99,10 @@ export interface PluginManifestV3 {
     guestAdapters?: GuestAdapterDeclaration[]
     services?: ServiceDeclaration[]
     actions?: ActionDeclaration[]
+    /** Named, typed tools exposed directly to the Host AI Agent. */
+    aiTools?: AIToolDeclaration[]
+    /** Domain skills (SOP Markdown + triggers + tool hints) contributed to the Host AI Agent. */
+    aiSkills?: AISkillDeclaration[]
   }
 
   uses?: {
@@ -139,6 +145,94 @@ export interface ActionDeclaration {
   description?: string
 
   view?: string
+}
+
+export type AIToolRiskLevel = 'read' | 'mutate' | 'destructive'
+
+export type AIToolConfirmationPolicy = 'auto' | 'confirm'
+
+export type AIToolPrimitiveType = 'string' | 'number' | 'integer' | 'boolean'
+
+export interface AIToolSchemaNode {
+  type: AIToolPrimitiveType | 'object' | 'array'
+  description?: string
+  /** Nested object property schemas (validated recursively up to depth 8 by Issuer and PluginCore). */
+  properties?: Record<string, JsonObject>
+  required?: string[]
+  additionalProperties?: boolean
+  /** Array item schema (validated recursively up to depth 8 by Issuer and PluginCore). */
+  items?: JsonObject
+  enum?: (string | number | boolean)[]
+  default?: JsonValue
+  minLength?: number
+  maxLength?: number
+  minimum?: number
+  maximum?: number
+  minItems?: number
+  maxItems?: number
+}
+
+export interface AIToolInputSchema {
+  type: 'object'
+  description?: string
+  properties?: Record<string, AIToolSchemaNode>
+  required?: string[]
+  additionalProperties?: boolean
+}
+
+export interface AIToolDeclaration {
+  /** Plugin-local unique capability identifier (`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`). */
+  id: string
+  /**
+   * Explicit LLM tool name in lowercase `snake_case` (`^[a-z][a-z0-9_]{1,63}$`, no `__`).
+   * Example: `"netease_daily_recommend"` or `"navidrome_sync_library"`.
+   */
+  name: string
+  /** Short human-readable title shown in Agent tool cards and confirmation dialogs. */
+  title: string
+  /** Semantic guidance for the AI Agent: what this tool does, parameters, and when to invoke it. */
+  description: string
+  /** Strict JSON Schema object describing tool arguments; validated by PluginCore before execution. */
+  inputSchema?: AIToolInputSchema
+  /**
+   * Optional `provides.actions` ID to delegate execution to when no dedicated
+   * `ctx.aiTools.register(id, ...)` handler is registered.
+   */
+  action?: string
+  /** Risk classification used by the Host approval guard. Defaults to `'mutate'`. */
+  risk?: AIToolRiskLevel
+  /** Default user-confirmation requirement. `'destructive'` tools always require `'confirm'`. */
+  confirmation?: AIToolConfirmationPolicy
+  /** Natural-language user prompt examples illustrating when to call this tool. */
+  examples?: string[]
+}
+
+export interface AISkillDeclaration {
+  /** Plugin-local unique skill identifier (`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`). */
+  id: string
+  /** Human-readable skill display name. */
+  name: string
+  /** Concise trigger summary telling the AI Agent when this skill applies. */
+  description: string
+  /**
+   * Bundled `text` resource ID (or relative `.md` path in `ceru.plugin.json`, e.g.
+   * `"./skills/curator/SKILL.md"`) containing the full Markdown skill instructions.
+   * Mutually exclusive with `instructions`.
+   */
+  resource?: string
+  /**
+   * Inline Markdown SOP instructions for lightweight skills without a separate `.md` file.
+   * Mutually exclusive with `resource`.
+   */
+  instructions?: string
+  /** Whether to inject this skill on every turn instead of matching by triggers / on-demand activation. */
+  alwaysActive?: boolean
+  /** Trigger keywords or phrases for automatic contextual activation. */
+  triggers?: string[]
+  /** Suggested starter prompts exposed in the Agent Skills UI. */
+  examples?: string[]
+  /** Associated `provides.aiTools` IDs or tool `name`s used by this skill. */
+  tools?: string[]
 }
 
 export interface ImporterDeclaration {

@@ -35,7 +35,8 @@ Read the row for the current step. Open another reference when the user journey 
 | Embed a WebAssembly module or transform audio bytes / 嵌入 WASM、自定义音频流变换 | v3 Logic with a bundled resource. For media transforms see `encrypted-source` | [WASM packaging, API and runnable example](references/wasm.md) |
 | Connect a user account, read personal collections / 登录、收藏 | `connected-library` or `account-qrcode` | [Accounts](references/accounts.md) |
 | Accept a pasted playlist or import existing items / 歌单导入 | `importer` or `ctx.library.playlists.import` | [Import](references/import.md) |
-| Use the desktop player, queue, files, storage or other host services / 控制宿主、选文件、保存偏好 | A Logic action behind the user entry point | [Desktop services and storage](references/desktop-services.md) |
+| Use the desktop player, favorites ("我的喜欢" / `isLiked` / `contains` / `getCurrent`), queue, files, storage or other host services / 控制宿主、查询当前或任意歌曲喜欢状态、选文件、保存偏好 | A Logic action behind the user entry point | [Desktop services and storage](references/desktop-services.md) |
+| Expose named AI tools (`provides.aiTools`), contribute `SKILL.md` skills (`provides.aiSkills`), or invoke Host AI APIs & encapsulated UI (`ctx.ai.*`) / 双向 AI 集成：向宿主 AI 提供具名工具与 Skill，或直接调用宿主封装好的 AI API 与流式弹窗/Copilot UI | v3 Logic (`ctx.aiTools.register` / `ctx.ai.*`) | [AI Agent tools, skills and Host AI services](references/ai-agent.md) |
 | Share an API between independently installed plugins / 插件间服务与依赖 | Provider and consumer projects | [Service contract and offline CLI test](references/plugin-services.md) |
 | Import/select a child script / 子插件兼容与管理 | `guest-adapter` with parent Logic and Guest bootstrap | [Guest adapter](references/guests.md) |
 | Open a sidebar, settings page or slot, including a page that searches installed sources / 页面、按钮 | `page-extension`. Standalone Web UI uses `web-surface`, `vue`, `vue-tsx`, `react` or `web-dist` | [Views and actions](references/views.md) |

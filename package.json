@@ -19,7 +19,7 @@
     "verify:dual-runtime": "node scripts/verify-dual-runtime.mjs"
   },
   "devDependencies": {
-    "@applemusic-like-lyrics/core": "file:vendor/amll/applemusic-like-lyrics-core-0.6.0+git.5fee356.tgz",
+    "@applemusic-like-lyrics/core": "0.7.2",
     "@pixi/app": "7.4.3",
     "@pixi/core": "7.4.3",
     "@pixi/display": "7.4.3",

@@ -80,6 +80,23 @@ export async function checkCompatibility(project = '.', hostFile?: string) {
       'logic-runtime',
       `logicRuntime: host ${host.logicRuntime}, project ${String(manifest.engines.logicRuntime)}`,
     )
+  if (manifest.engines.ceruMusic !== undefined) {
+    if (typeof manifest.engines.ceruMusic !== 'string' || !validRange(manifest.engines.ceruMusic)) {
+      issue(
+        'error',
+        'invalid-range',
+        `ceruMusic: invalid version range ${String(manifest.engines.ceruMusic)}`,
+      )
+    } else if (host.appVersion) {
+      checkRange('ceruMusic', host.appVersion, manifest.engines.ceruMusic)
+    } else {
+      issue(
+        'warning',
+        'app-version-unknown',
+        `ceruMusic: project requires ${manifest.engines.ceruMusic}, but host profile does not declare appVersion`,
+      )
+    }
+  }
   const views = manifest.entry?.views ?? []
   if (!Array.isArray(views)) throw Error('manifest.entry.views must be an array')
   const componentViews = views.filter((view) => view?.kind === 'component')
@@ -149,7 +166,7 @@ export async function checkCompatibility(project = '.', hostFile?: string) {
 export function formatCompatibility(result: Awaited<ReturnType<typeof checkCompatibility>>) {
   return [
     `${result.compatible ? 'Compatible declarations' : 'Incompatible declarations'}: ${result.pluginId}`,
-    `Target: ${result.target}; host API ${result.host.hostApi}; ${result.host.logicRuntime}`,
+    `Target: ${result.target};${result.host.appVersion ? ` app ${result.host.appVersion};` : ''} host API ${result.host.hostApi}; ${result.host.logicRuntime}`,
     ...result.issues.map((item) => `${item.level.toUpperCase()} [${item.code}] ${item.message}`),
     'This checks declared versions and regions only. Run typecheck/build and verify in the target desktop.',
     ...(result.target === 'bundled-runtime-reference'

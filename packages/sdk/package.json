@@ -1,6 +1,6 @@
 {
   "name": "@shiqianjiang/ceru-plugin-sdk",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Typed authoring contracts for Ceru Music v2 single-file plugins",
   "type": "module",
   "main": "./dist/index.js",
@@ -10,12 +10,30 @@
     "prepack": "npm run build"
   },
   "exports": {
-    "./crypto-streams": {"types":"./dist/crypto-streams.d.ts","default":"./dist/crypto-streams.js"},
-    "./wasm": {"types":"./dist/wasm.d.ts","default":"./dist/wasm.js"},
-    "./streams": {"types":"./dist/streams.d.ts","default":"./dist/streams.js"},
-    "./vue": {"types":"./dist/vue/index.d.ts","default":"./dist/vue/index.js"},
-    "./vue/region": {"types":"./dist/vue/region.d.ts","default":"./dist/vue/region.js"},
-    "./view-bridge": {"types":"./dist/view-bridge.d.ts","default":"./dist/view-bridge.js"},
+    "./crypto-streams": {
+      "types": "./dist/crypto-streams.d.ts",
+      "default": "./dist/crypto-streams.js"
+    },
+    "./wasm": {
+      "types": "./dist/wasm.d.ts",
+      "default": "./dist/wasm.js"
+    },
+    "./streams": {
+      "types": "./dist/streams.d.ts",
+      "default": "./dist/streams.js"
+    },
+    "./vue": {
+      "types": "./dist/vue/index.d.ts",
+      "default": "./dist/vue/index.js"
+    },
+    "./vue/region": {
+      "types": "./dist/vue/region.d.ts",
+      "default": "./dist/vue/region.js"
+    },
+    "./view-bridge": {
+      "types": "./dist/view-bridge.d.ts",
+      "default": "./dist/view-bridge.js"
+    },
     "./quality": {
       "types": "./dist/quality.d.ts",
       "default": "./dist/quality.js"
@@ -131,9 +149,21 @@
     "LICENSE"
   ],
   "license": "MIT",
-  "peerDependencies": { "vue": "^3.5.21", "tdesign-vue-next": "^1.15.2" },
-  "peerDependenciesMeta": { "vue": {"optional":true}, "tdesign-vue-next": {"optional":true} },
-  "devDependencies": { "tdesign-vue-next": "1.15.4" },
+  "peerDependencies": {
+    "vue": "^3.5.21",
+    "tdesign-vue-next": "^1.15.2"
+  },
+  "peerDependenciesMeta": {
+    "vue": {
+      "optional": true
+    },
+    "tdesign-vue-next": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "tdesign-vue-next": "1.15.4"
+  },
   "dependencies": {
     "@types/lodash": "^4.17.25",
     "buffer": "^6.0.3",

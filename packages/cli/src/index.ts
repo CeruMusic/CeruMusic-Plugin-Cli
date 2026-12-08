@@ -190,6 +190,7 @@ export async function runCli(argv = process.argv.slice(2)): Promise<void | strin
       id: result.header.manifest.id,
       version: result.header.manifest.version,
       manifestVersion: result.header.manifest.manifestVersion,
+      engines: result.header.manifest.engines,
       bytes: bytes.length,
       modules: Object.keys(result.modules),
       resources: Object.keys(result.resources),

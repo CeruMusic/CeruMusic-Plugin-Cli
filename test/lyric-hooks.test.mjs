@@ -61,3 +61,57 @@ test('slow lyric hook falls back and does not penalize time spent in the provide
   assert.deepEqual((await bus.run('lyrics.load',{track},source,async()=>document)).result,document)
   assert.equal(warnings.length,1);owner.dispose()
 })
+
+test('downstream provider failures do not penalize or pause healthy upstream hooks, and caught rejections allow fallback',async()=>{
+  const warnings=[],bus=make(warnings)
+  let recover=false
+  const owner=bus.connect('healthy-hook',()=>true,async(_name,token)=>{
+    try {
+      const value=await owner.next(token,{track})
+      return {result:value}
+    } catch (error) {
+      if(recover) return {result:document}
+      throw error
+    }
+  })
+  owner.register('lyrics.load','normal');owner.attach()
+  for(let i=0;i<5;i++){
+    await assert.rejects(bus.run('lyrics.load',{track},source,async()=>{throw Error('upstream offline')}))
+  }
+  // Must NOT blame or pause the healthy upstream plugin even after 5 upstream errors!
+  assert.deepEqual(warnings,[])
+  assert.equal(owner.enabled('lyrics.load'),true)
+
+  // And when the plugin catches the downstream failure and returns a fallback result, it must succeed!
+  recover=true
+  const recovered=await bus.run('lyrics.load',{track},source,async()=>{throw Error('upstream offline')})
+  assert.deepEqual(recovered.result,document)
+  assert.deepEqual(warnings,[])
+  owner.dispose()
+})
+
+test('engine revision tracks multi-owner changes and owner-scoped hook invalidation',()=>{
+  let changes=0
+  let grantedA=true, grantedB=true
+  const bus=new OperationEngine(LYRIC_OPERATIONS,lyricInput,()=>{changes++},()=>{},undefined,undefined,undefined,lyricResult)
+  const ownerA=bus.connect('plugin-a',()=>grantedA,async()=>({}))
+  const ownerB=bus.connect('plugin-b',()=>grantedB,async()=>({}))
+  ownerA.register('lyrics.transform','normal');ownerA.attach()
+  const rev1=bus.revision
+  assert.ok(rev1>0)
+  // Attaching a second plugin on the same operation bumps engine revision
+  ownerB.register('lyrics.transform','late');ownerB.attach()
+  const rev2=bus.revision
+  assert.ok(rev2>rev1)
+  // Valid active owner invalidation bumps revision
+  assert.equal(bus.invalidate('plugin-a','lyrics.transform'),true)
+  const rev3=bus.revision
+  assert.ok(rev3>rev2)
+  // Unregistered operation or revoked permission must NOT bump revision
+  assert.equal(bus.invalidate('plugin-a','lyrics.load'),false)
+  grantedA=false
+  assert.equal(bus.invalidate('plugin-a','lyrics.transform'),false)
+  assert.equal(bus.invalidate('unknown-plugin','lyrics.transform'),false)
+  assert.equal(bus.revision,rev3)
+  ownerA.dispose();ownerB.dispose()
+})

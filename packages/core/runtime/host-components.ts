@@ -5,6 +5,8 @@ import { isRegionActive } from './component-region.js'
 import type { BaseRenderer, BackgroundRender } from '@applemusic-like-lyrics/core'
 import type { MountedRegion } from '@shiqianjiang/ceru-plugin-sdk'
 import type {
+  HostAiOption,
+  HostAiQuestion,
   HostComponents,
   HostMediaItem,
   HostSongAction,
@@ -12,7 +14,7 @@ import type {
   HostVisualProps,
   HostVisualizerProps,
 } from '@shiqianjiang/ceru-plugin-sdk/view-bridge'
-import type { HostIconName, JsonValue } from '@shiqianjiang/ceru-plugin-sdk'
+import type { HostAiStatus, HostIconName, JsonValue } from '@shiqianjiang/ceru-plugin-sdk'
 
 const textProps = { title: String, text: String, name: String }
 const titleOf = (props: { title?: string; text?: string; name?: string }) =>
@@ -422,6 +424,7 @@ export function createHostComponents(
     AmlLyricPlayer: createAmlLyricPlayer(region),
     LyricAdapter: createLyricAdapter(region, desktop?.LyricAdapter),
     ...createVisualComponents(region, desktop),
+    ...createAiWidgets(invoke),
     SongList,
     PlaylistCard,
     PlaylistGrid,
@@ -431,4 +434,517 @@ export function createHostComponents(
     EmptyState,
     LoadingState,
   })
+}
+
+function normalizeAiOption(item: string | HostAiOption): HostAiOption {
+  return typeof item === 'string' ? { label: item, value: item } : item
+}
+
+function renderSafeMarkdownNodes(rawText: string, streaming: boolean) {
+  const lines = String(rawText || '').split(/\r?\n/)
+  const blocks: ReturnType<typeof h>[] = []
+  let listItems: string[] = []
+  let codeLines: string[] | null = null
+
+  const inlineNodes = (line: string) => {
+    const tokens = line.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).filter(Boolean)
+    return tokens.map((tok, i) => {
+      if (tok.startsWith('`') && tok.endsWith('`') && tok.length >= 2) {
+        return h('code', { key: i, class: 'ceru-hc-ai-code' }, tok.slice(1, -1))
+      }
+      if (tok.startsWith('**') && tok.endsWith('**') && tok.length >= 4) {
+        return h('strong', { key: i }, tok.slice(2, -2))
+      }
+      return tok
+    })
+  }
+
+  const flushList = () => {
+    if (!listItems.length) return
+    blocks.push(
+      h(
+        'ul',
+        { class: 'ceru-hc-ai-list' },
+        listItems.map((item, idx) => h('li', { key: idx }, inlineNodes(item))),
+      ),
+    )
+    listItems = []
+  }
+
+  for (const line of lines) {
+    if (line.trimStart().startsWith('```')) {
+      flushList()
+      if (codeLines === null) {
+        codeLines = []
+      } else {
+        blocks.push(h('pre', { class: 'ceru-hc-ai-pre' }, [h('code', codeLines.join('\n'))]))
+        codeLines = null
+      }
+      continue
+    }
+    if (codeLines !== null) {
+      codeLines.push(line)
+      continue
+    }
+    const trimmed = line.trim()
+    if (!trimmed) {
+      flushList()
+      continue
+    }
+    const bullet = trimmed.match(/^(?:[-*•]|\d+\.)\s+(.+)$/)
+    if (bullet) {
+      listItems.push(bullet[1])
+      continue
+    }
+    flushList()
+    const heading = trimmed.match(/^(#{1,4})\s+(.+)$/)
+    if (heading) {
+      const tag = heading[1].length <= 2 ? 'h4' : 'h5'
+      blocks.push(h(tag, { class: 'ceru-hc-ai-heading' }, inlineNodes(heading[2])))
+    } else if (trimmed.startsWith('>')) {
+      blocks.push(
+        h('blockquote', { class: 'ceru-hc-ai-quote' }, inlineNodes(trimmed.replace(/^>\s?/, ''))),
+      )
+    } else {
+      blocks.push(h('p', { class: 'ceru-hc-ai-p' }, inlineNodes(line)))
+    }
+  }
+  flushList()
+  if (codeLines !== null) {
+    blocks.push(h('pre', { class: 'ceru-hc-ai-pre' }, [h('code', codeLines.join('\n'))]))
+  }
+  if (streaming) {
+    blocks.push(h('span', { class: 'ceru-hc-ai-caret', 'aria-hidden': 'true' }))
+  }
+  return blocks
+}
+
+function createAiWidgets(invoke: (action: string, input: JsonValue) => Promise<unknown>) {
+  const stateLabels: Readonly<Record<string, string>> = {
+    ready: '已就绪',
+    disabled: '未启用宿主 AI',
+    missing_api_key: '未填写 API Key',
+    missing_base_url: '未填写接口地址',
+    missing_model: '未填写模型名称',
+  }
+  const deploymentLabels: Readonly<Record<string, string>> = {
+    cloud: '云端 API',
+    local: '本地模型',
+    custom: '自定义端点',
+  }
+
+  const AiStatusBanner = defineComponent({
+    name: 'AiStatusBanner',
+    props: {
+      status: { type: Object as PropType<HostAiStatus | null>, default: null },
+      compact: { type: Boolean, default: false },
+      configureText: { type: String, default: '配置宿主 AI' },
+      configureAction: { type: String, default: '' },
+    },
+    emits: ['configure'],
+    setup(props, { emit }) {
+      const triggerConfigure = () => {
+        emit('configure')
+        if (props.configureAction) void invoke(props.configureAction, null)
+      }
+      return () => {
+        const st = props.status
+        if (!st) {
+          return h('div', { class: ['ceru-hc-ai-banner', { 'is-compact': props.compact }] }, [
+            h('span', { class: 'ceru-hc-ai-dot' }),
+            h('span', '正在检测宿主 AI 状态…'),
+          ])
+        }
+        const ready = st.configured && st.state === 'ready'
+        const typeTag = [
+          st.providerLabel || st.provider,
+          st.model,
+          deploymentLabels[st.deployment] || '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        const stateText = stateLabels[st.state] || (ready ? '已就绪' : '未就绪')
+        return h(
+          'div',
+          {
+            class: [
+              'ceru-hc-ai-banner',
+              ready ? 'is-ready' : 'is-warn',
+              { 'is-compact': props.compact },
+            ],
+            role: 'status',
+          },
+          [
+            h('div', { class: 'ceru-hc-ai-banner-main' }, [
+              h('span', { class: ['ceru-hc-ai-dot', ready ? 'is-ready' : 'is-warn'] }),
+              h('div', { class: 'ceru-hc-ai-banner-copy' }, [
+                h('strong', ready ? `宿主 AI 已就绪 · ${typeTag}` : `宿主 AI ${stateText}`),
+                !props.compact &&
+                  h(
+                    'small',
+                    ready
+                      ? `协议类型：${st.protocol}（${st.billingMode === 'free_local' ? '本地离线免计费' : '按量计费接口'}）`
+                      : st.reason || `当前选择：${typeTag || '未配置'}`,
+                  ),
+              ]),
+            ]),
+            !ready &&
+              h(
+                'button',
+                { type: 'button', class: 'ceru-hc-ai-btn is-primary', onClick: triggerConfigure },
+                props.configureText,
+              ),
+          ],
+        )
+      }
+    },
+  })
+
+  const AiPromptInput = defineComponent({
+    name: 'AiPromptInput',
+    props: {
+      modelValue: { type: String, default: '' },
+      placeholder: { type: String, default: '输入你的问题或指令，按 Enter 发送…' },
+      suggestions: { type: Array as PropType<readonly string[]>, default: () => [] },
+      loading: { type: Boolean, default: false },
+      disabled: { type: Boolean, default: false },
+      submitText: { type: String, default: '发送' },
+      action: { type: String, default: '' },
+    },
+    emits: ['update:modelValue', 'submit', 'stop'],
+    setup(props, { emit }) {
+      const localDraft = ref(props.modelValue || '')
+      watch(
+        () => props.modelValue,
+        (next) => {
+          if (next !== undefined && next !== localDraft.value) localDraft.value = next
+        },
+      )
+      const updateDraft = (val: string) => {
+        localDraft.value = val
+        emit('update:modelValue', val)
+      }
+      const submit = (override?: string) => {
+        if (props.disabled || props.loading) return
+        const text = (override ?? localDraft.value).trim()
+        if (!text) return
+        emit('submit', text)
+        if (props.action) void invoke(props.action, text)
+        if (override === undefined) updateDraft('')
+      }
+      return () =>
+        h('div', { class: 'ceru-hc-ai-composer' }, [
+          props.suggestions.length > 0 &&
+            h(
+              'div',
+              { class: 'ceru-hc-ai-chips' },
+              props.suggestions.map((chip, idx) =>
+                h(
+                  'button',
+                  {
+                    key: idx,
+                    type: 'button',
+                    class: 'ceru-hc-ai-chip',
+                    disabled: props.disabled || props.loading,
+                    onClick: () => updateDraft(chip),
+                  },
+                  chip,
+                ),
+              ),
+            ),
+          h('div', { class: 'ceru-hc-ai-input-row' }, [
+            h('textarea', {
+              class: 'ceru-hc-ai-textarea',
+              rows: 2,
+              value: localDraft.value,
+              placeholder: props.placeholder,
+              disabled: props.disabled,
+              onInput: (e: Event) => updateDraft((e.target as HTMLTextAreaElement).value),
+              onKeydown: (e: KeyboardEvent) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                  e.preventDefault()
+                  submit()
+                }
+              },
+            }),
+            props.loading
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'ceru-hc-ai-btn is-danger',
+                    onClick: () => emit('stop'),
+                  },
+                  '停止',
+                )
+              : h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'ceru-hc-ai-btn is-primary',
+                    disabled: props.disabled || !localDraft.value.trim(),
+                    onClick: () => submit(),
+                  },
+                  props.submitText,
+                ),
+          ]),
+        ])
+    },
+  })
+
+  const AiQuestionCard = defineComponent({
+    name: 'AiQuestionCard',
+    props: {
+      title: { type: String, default: '请补充你的定制偏好' },
+      description: { type: String, default: '' },
+      questions: { type: Array as PropType<readonly HostAiQuestion[]>, default: () => [] },
+      submitText: { type: String, default: '确认提交' },
+      skipText: { type: String, default: '跳过' },
+      allowSkip: { type: Boolean, default: true },
+      disabled: { type: Boolean, default: false },
+      action: { type: String, default: '' },
+    },
+    emits: ['submit', 'skip'],
+    setup(props, { emit }) {
+      const selections = ref<Record<string, string[]>>({})
+      const customInputs = ref<Record<string, string>>({})
+
+      const toggleChoice = (q: HostAiQuestion, value: string) => {
+        if (props.disabled) return
+        const current = selections.value[q.id] ?? []
+        if (q.multiple) {
+          selections.value = {
+            ...selections.value,
+            [q.id]: current.includes(value)
+              ? current.filter((v) => v !== value)
+              : [...current, value],
+          }
+        } else {
+          selections.value = {
+            ...selections.value,
+            [q.id]: current[0] === value ? [] : [value],
+          }
+        }
+      }
+
+      const collectAnswers = (): Record<string, string | string[]> => {
+        const out: Record<string, string | string[]> = {}
+        for (const q of props.questions) {
+          const picked = [...(selections.value[q.id] ?? [])]
+          const custom = (customInputs.value[q.id] ?? '').trim()
+          if (q.multiple) {
+            if (custom) picked.push(custom)
+            out[q.id] = picked
+          } else {
+            out[q.id] = custom || picked[0] || ''
+          }
+        }
+        return out
+      }
+
+      const handleSubmit = () => {
+        if (props.disabled) return
+        const answers = collectAnswers()
+        emit('submit', answers)
+        if (props.action) void invoke(props.action, answers as unknown as JsonValue)
+      }
+
+      return () =>
+        h('section', { class: 'ceru-hc-ai-qcard' }, [
+          h('div', { class: 'ceru-hc-ai-qhead' }, [
+            h('strong', props.title),
+            props.description && h('p', props.description),
+          ]),
+          h(
+            'div',
+            { class: 'ceru-hc-ai-qlist' },
+            props.questions.map((q) => {
+              const chosen = selections.value[q.id] ?? []
+              return h('div', { key: q.id, class: 'ceru-hc-ai-qitem' }, [
+                h('div', { class: 'ceru-hc-ai-qtitle' }, [
+                  h('span', q.question),
+                  q.multiple && h('small', '（可多选）'),
+                ]),
+                h(
+                  'div',
+                  { class: 'ceru-hc-ai-chips' },
+                  q.options.map((rawOpt) => {
+                    const opt = normalizeAiOption(rawOpt)
+                    const active = chosen.includes(opt.value)
+                    return h(
+                      'button',
+                      {
+                        key: opt.value,
+                        type: 'button',
+                        class: ['ceru-hc-ai-chip', { 'is-active': active }],
+                        title: opt.description || opt.label,
+                        disabled: props.disabled,
+                        onClick: () => toggleChoice(q, opt.value),
+                      },
+                      opt.label,
+                    )
+                  }),
+                ),
+                q.allowCustom !== false &&
+                  h('input', {
+                    type: 'text',
+                    class: 'ceru-hc-ai-custom-input',
+                    value: customInputs.value[q.id] ?? '',
+                    placeholder: q.placeholder || '或输入自定义要求（选填）…',
+                    disabled: props.disabled,
+                    onInput: (e: Event) => {
+                      customInputs.value = {
+                        ...customInputs.value,
+                        [q.id]: (e.target as HTMLInputElement).value,
+                      }
+                    },
+                  }),
+              ])
+            }),
+          ),
+          h('div', { class: 'ceru-hc-ai-qactions' }, [
+            props.allowSkip &&
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'ceru-hc-ai-btn',
+                  disabled: props.disabled,
+                  onClick: () => emit('skip'),
+                },
+                props.skipText,
+              ),
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'ceru-hc-ai-btn is-primary',
+                disabled: props.disabled,
+                onClick: handleSubmit,
+              },
+              props.submitText,
+            ),
+          ]),
+        ])
+    },
+  })
+
+  const AiOptionPills = defineComponent({
+    name: 'AiOptionPills',
+    props: {
+      title: { type: String, default: '' },
+      options: {
+        type: Array as PropType<readonly (string | HostAiOption)[]>,
+        default: () => [],
+      },
+      selected: { type: String, default: '' },
+      disabled: { type: Boolean, default: false },
+      action: { type: String, default: '' },
+    },
+    emits: ['select'],
+    setup(props, { emit }) {
+      const choose = (value: string) => {
+        if (props.disabled) return
+        emit('select', value)
+        if (props.action) void invoke(props.action, value)
+      }
+      return () =>
+        h('div', { class: 'ceru-hc-ai-pills' }, [
+          props.title && h('div', { class: 'ceru-hc-ai-pills-title' }, props.title),
+          h(
+            'div',
+            { class: 'ceru-hc-ai-chips' },
+            props.options.map((rawOpt) => {
+              const opt = normalizeAiOption(rawOpt)
+              return h(
+                'button',
+                {
+                  key: opt.value,
+                  type: 'button',
+                  class: ['ceru-hc-ai-chip', { 'is-active': props.selected === opt.value }],
+                  title: opt.description || opt.label,
+                  disabled: props.disabled,
+                  onClick: () => choose(opt.value),
+                },
+                opt.label,
+              )
+            }),
+          ),
+        ])
+    },
+  })
+
+  const AiMessageCard = defineComponent({
+    name: 'AiMessageCard',
+    props: {
+      text: { type: String, default: '' },
+      title: { type: String, default: '' },
+      role: { type: String as PropType<'assistant' | 'user'>, default: 'assistant' },
+      model: { type: String, default: '' },
+      streaming: { type: Boolean, default: false },
+      error: { type: String, default: '' },
+      copyable: { type: Boolean, default: true },
+    },
+    emits: ['copy', 'retry'],
+    setup(props, { emit }) {
+      const copied = ref(false)
+      const instance = getCurrentInstance()
+      const handleCopy = async () => {
+        if (!props.text) return
+        try {
+          await navigator.clipboard?.writeText?.(props.text)
+          copied.value = true
+          setTimeout(() => {
+            copied.value = false
+          }, 1600)
+        } catch {}
+        emit('copy', props.text)
+      }
+      return () =>
+        h('article', { class: ['ceru-hc-ai-msg', `is-${props.role}`] }, [
+          (props.title || props.model) &&
+            h('header', { class: 'ceru-hc-ai-msg-head' }, [
+              props.title && h('strong', props.title),
+              props.model && h('span', { class: 'ceru-hc-ai-model-tag' }, props.model),
+            ]),
+          props.error
+            ? h('div', { class: 'ceru-hc-ai-error', role: 'alert' }, props.error)
+            : h(
+                'div',
+                { class: 'ceru-hc-ai-prose' },
+                renderSafeMarkdownNodes(props.text, props.streaming),
+              ),
+          props.role === 'assistant' &&
+            !props.streaming &&
+            (props.copyable || !!instance?.vnode.props?.onRetry) &&
+            h('footer', { class: 'ceru-hc-ai-msg-foot' }, [
+              props.copyable &&
+                props.text &&
+                h(
+                  'button',
+                  { type: 'button', class: 'ceru-hc-ai-linkbtn', onClick: handleCopy },
+                  copied.value ? '已复制' : '复制',
+                ),
+              !!instance?.vnode.props?.onRetry &&
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'ceru-hc-ai-linkbtn',
+                    onClick: () => emit('retry'),
+                  },
+                  '重试',
+                ),
+            ]),
+        ])
+    },
+  })
+
+  return {
+    AiStatusBanner,
+    AiPromptInput,
+    AiQuestionCard,
+    AiOptionPills,
+    AiMessageCard,
+  }
 }

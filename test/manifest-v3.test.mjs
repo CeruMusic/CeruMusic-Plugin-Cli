@@ -119,3 +119,26 @@ test('JS authors cannot use defineManifest to declare v2 fields', () => {
   assert.throws(() => defineManifest({ ...manifest, manifestVersion: 2 }), /v3/)
   assert.throws(() => defineManifest({ ...manifest, permissions: [] }), /permissions/)
 })
+
+test('engines accept v3 hostApi ranges and optional ceruMusic semver constraints while rejecting invalid ranges', () => {
+  for (const hostApi of ['^3.0.0', '^3.1.0', '>=3.0.0 <4.0.0', '~3.1.0']) {
+    assert.doesNotThrow(() =>
+      validateManifest({
+        ...manifest,
+        engines: { ...manifest.engines, hostApi, ceruMusic: '>=2.7.0' },
+      }),
+    )
+  }
+  for (const hostApi of ['^2.0.0', '^4.0.0', 'not-a-range', '']) {
+    assert.throws(
+      () => validateManifest({ ...manifest, engines: { ...manifest.engines, hostApi } }),
+      /engines\/hostApi/,
+    )
+  }
+  for (const ceruMusic of ['banana', '', '>=invalid']) {
+    assert.throws(
+      () => validateManifest({ ...manifest, engines: { ...manifest.engines, ceruMusic } }),
+      /engines\/ceruMusic/,
+    )
+  }
+})

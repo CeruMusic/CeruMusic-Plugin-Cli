@@ -316,6 +316,14 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
     { owner: object; trace: Trace<Name>[]; next: (input: unknown) => Promise<Result> }
   >()
   private paused = false
+  private engineRevision = 0
+  get revision() {
+    return this.engineRevision
+  }
+  private notifyChanged() {
+    this.engineRevision++
+    this.changed()
+  }
   constructor(
     private readonly catalog: Record<Name,{cancelable:boolean;hookTimeoutMs:number}>,
     private readonly parse: (name: Name, value: unknown, original?: Input) => Input,
@@ -351,18 +359,29 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
           if (event) { event.paused = false; event.failures = [] }
         }
       }
-    this.changed()
+    this.notifyChanged()
   }
   setPaused(paused: boolean) {
+    if (this.paused === paused) return
     this.paused = paused
-    this.changed()
+    this.notifyChanged()
   }
   names() {
     return Object.keys(this.catalog).filter((name) => [...this.owners].some(owner =>
       (!this.paused && (owner.enabled(name as Name) || owner.eventEnabled(name as Name, false))) || owner.eventEnabled(name as Name, true)))
   }
   refresh() {
-    this.changed()
+    this.notifyChanged()
+  }
+  invalidate(ownerId?: string, name?: Name): boolean {
+    if (this.paused) return false
+    const matched = [...this.owners].some((owner) => {
+      if (ownerId !== undefined && owner.id !== ownerId) return false
+      if (name !== undefined) return Object.hasOwn(this.catalog, name) && owner.enabled(name)
+      return (Object.keys(this.catalog) as Name[]).some((op) => owner.enabled(op))
+    })
+    if (matched) this.notifyChanged()
+    return matched
   }
   connect(id: string, granted: () => boolean, invoke: Invoke<Name,Input>, events?: {
     granted(name: Name, done: boolean): boolean
@@ -386,7 +405,7 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
         if (priority === null) rows.delete(name)
         else if (rows.has(name)) throw Error('Hook already registered')
         else rows.set(name, { priority: priority as Priority, failures: [], paused: false })
-        this.changed()
+        this.notifyChanged()
       },
       enabled: (name: Name) =>
         !life.signal.aborted &&
@@ -406,18 +425,20 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
         const key = name + (done ? ':done' : '')
         if (!active) eventRows.delete(key)
         else if (!eventRows.has(key)) eventRows.set(key, { priority: 'normal', failures: [], paused: false })
-        this.changed()
+        this.notifyChanged()
       },
       attach: () => {
         if (!life.signal.aborted) {
           this.owners.add(owner)
-          this.changed()
+          if (rows.size || eventRows.size) this.notifyChanged()
         }
       },
       dispose: () => {
+        const hadEntries = rows.size > 0 || eventRows.size > 0
         life.abort()
-        this.owners.delete(owner)
-        this.changed()
+        if (this.owners.delete(owner) && hadEntries) {
+          this.notifyChanged()
+        }
       },
       next: (token: string, input: unknown) => {
         const pending = this.active.get(token)
@@ -485,7 +506,7 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
             row.failures = row.failures.filter(time => now - time < 600000)
             row.failures.push(now); row.paused = row.failures.length >= 3
             this.warn(owner.id, name, row.paused)
-            if (row.paused) this.changed()
+            if (row.paused) this.notifyChanged()
           }
         } finally {
           clearTimeout(timer); signal.removeEventListener('abort', onAbort); this.active.delete(token)
@@ -507,7 +528,10 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
       const token = crypto.randomUUID(),
         timeout = new AbortController()
       const signal = AbortSignal.any([timeout.signal, owner.life.signal])
-      let downstream: Promise<Result> | undefined, failed = false, lastInput: Input | undefined
+      let downstream: Promise<Result> | undefined,
+        failed = false,
+        downstreamRejected = false,
+        lastInput: Input | undefined
       let remaining = this.timeoutMs ?? this.catalog[name].hookTimeoutMs
       let started = performance.now(),
         finished = false
@@ -540,10 +564,22 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
           }
           lastInput=next
           failed=false
+          downstreamRejected=false
           mark(next)
           clearTimeout(timer)
           remaining = Math.max(0, remaining - (performance.now() - started))
-          downstream = walk(index + 1, next).then(status=>{failed=(status as ResolveStatus | null)?.ok===false;return status}).finally(resumeBudget)
+          downstream = walk(index + 1, next)
+            .then(
+              (status) => {
+                failed = (status as ResolveStatus | null)?.ok === false
+                return status
+              },
+              (reason) => {
+                downstreamRejected = true
+                throw reason
+              },
+            )
+            .finally(resumeBudget)
           void downstream.catch(() => {})
           return downstream
         },
@@ -561,8 +597,8 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
         ])
         if(this.parseResult && Object.hasOwn(reply,'result') && !this.paused && owner.enabled(name) && owner.row(name)===row) {
           const result=this.parseResult(name,reply.result,input)
-          const previous = downstream ? await downstream : undefined
-          if(!downstream || JSON.stringify(result)!==JSON.stringify(previous)) {
+          const previous = downstream ? await downstream.catch(() => undefined) : undefined
+          if(!downstream || downstreamRejected || JSON.stringify(result)!==JSON.stringify(previous)) {
             handledBy.add(owner.id)
             this.report(owner.id,name,'rewrite',source, { target: 'result', before: previous, after: result })
           }
@@ -579,13 +615,13 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
           mark(selected)
         }
       } catch {
-        if (!owner.life.signal.aborted && owner.row(name) === row && owner.enabled(name)) {
+        if (!downstreamRejected && !owner.life.signal.aborted && owner.row(name) === row && owner.enabled(name)) {
           const now = Date.now()
           row.failures = row.failures.filter((time) => now - time < 600000)
           row.failures.push(now)
           row.paused = row.failures.length >= 3
           this.warn(owner.id, name, row.paused)
-          if (row.paused) this.changed()
+          if (row.paused) this.notifyChanged()
         }
       } finally {
         finished = true

@@ -214,6 +214,31 @@ function resolveAuthorEntries(raw: Record<string, any>) {
   if (Array.isArray(entry.views))
     for (const view of entry.views)
       if (view?.kind === 'web' || view?.kind === 'component') mapModule(view, 'view.' + view.id)
+  if (Array.isArray(raw.manifest.provides?.aiSkills)) {
+    for (const skill of raw.manifest.provides.aiSkills) {
+      const file = skill?.resource
+      if (typeof file !== 'string' || typeof skill?.id !== 'string') continue
+      if (raw.resources && typeof raw.resources === 'object' && Object.hasOwn(raw.resources, file))
+        continue
+      if (!file.startsWith('./') && !file.includes('/') && !/\.(?:md|markdown|txt)$/i.test(file))
+        continue
+      raw.resources ??= {}
+      if (!raw.resources || typeof raw.resources !== 'object' || Array.isArray(raw.resources))
+        throw new Error('resources must be an object')
+      const existing = Object.keys(raw.resources).find(
+        (key) => raw.resources[key]?.path === file && raw.resources[key]?.type === 'text',
+      )
+      if (existing) {
+        skill.resource = existing
+        continue
+      }
+      const safeId = 'skill.' + skill.id.replace(/[^a-zA-Z0-9._:-]/g, '_')
+      if (Object.hasOwn(raw.resources, safeId))
+        throw new Error('Conflicting AI skill resource id: ' + safeId)
+      raw.resources[safeId] = { path: file, type: 'text', mime: 'text/markdown' }
+      skill.resource = safeId
+    }
+  }
 }
 
 export async function loadProject(project: string): Promise<{ root: string; config: BuildConfig }> {

@@ -259,6 +259,7 @@ const providers = new Map<string, any>()
 const playlistImporters = new Map<string, any>()
 const lyricConverters = new Map<string, any>()
 const actions = new Map<string, any>()
+const aiTools = new Map<string, any>()
 const accountHandlers = new Map<string, Map<string, Function>>()
 const qrPolls = new Map<string, { accountId:string; run:Function }>()
 const serviceHandlers = new Map<string, Map<string, Function>>()
@@ -373,9 +374,22 @@ const formatPluginLog = (message: unknown, data?: unknown) => {
   return `${text} | ${encoded.slice(0, edge)}…[truncated ${encoded.length - edge * 2} chars]…${encoded.slice(-edge)}`
 }
 function rpc(method: string, data: any = {}): Promise<any> {
+  if (disposed) return Promise.reject(new Error('Plugin runtime is disposed'))
   const id = 'rpc-' + ++sequence
   return new Promise((resolve, reject) => {
-    const payload = prepareRpcPayload(data)
+    let payload: ReturnType<typeof prepareRpcPayload>
+    try {
+      payload = prepareRpcPayload(data)
+    } catch (error) {
+      reject(error)
+      return
+    }
+    for (const { signal } of payload.operations) {
+      if (signal.aborted) {
+        reject(new Error('Host RPC cancelled: ' + method))
+        return
+      }
+    }
     const listeners: { signal: AbortSignal; abort: () => void }[] = []
     const cleanup = () => {
       const request = pending.get(id)
@@ -397,7 +411,7 @@ function rpc(method: string, data: any = {}): Promise<any> {
     for (const { signal, id: operationId } of payload.operations) {
       const abort = () => {
         finish(new Error('Host RPC cancelled: ' + method))
-        void rpc(RPC.operations.cancel, { id: operationId }).catch(() => {})
+        if (!disposed) void rpc(RPC.operations.cancel, { id: operationId }).catch(() => {})
       }
       listeners.push({ signal, abort })
       signal.addEventListener('abort', abort, { once: true })
@@ -638,14 +652,30 @@ function context() {
       current: () => rpc(RPC.router.current),
       push: (to: unknown) => rpc(RPC.router.push,to)
     },
-    hooks: { on: (name: string, handler: Function, options: { priority?: string } = {}) => {
-      const priority = options.priority ?? 'normal'
-      const permission = name==='link.open' ? 'links.intercept' : name==='notification.show' ? 'notifications.intercept' : name==='share.create' ? 'sharing.intercept' : isDownloadOperation(name) ? 'downloads.intercept' : isLyricOperation(name) ? 'lyrics.intercept' : name === 'window.close' ? 'window.intercept' : name === 'account.switch' ? 'account.intercept' : isLibraryOperation(name) ? 'library.intercept' : isSearchOperation(name) ? 'search.intercept' : name==='player.resolve' || (PLAYBACK_OPERATION_NAMES as readonly string[]).includes(name) ? 'player.intercept' : null
-      if (!permission || !['early','normal','late'].includes(priority) || typeof handler !== 'function' || playbackHooks.has(name) || !declared.uses?.permissions?.some((row:any)=>row.name===permission)) throw Error('Invalid or undeclared operation hook')
-      playbackHooks.set(name,handler)
-      registerServiceJob(rpc(RPC.hooks.register,{name,priority}))
-      return () => {if(playbackHooks.get(name)===handler){playbackHooks.delete(name);registerServiceJob(rpc(RPC.hooks.register,{name,priority:null}))}}
-    } },
+    hooks: {
+      on: (name: string, handler: Function, options: { priority?: string } = {}) => {
+        if (disposed) throw Error('Plugin runtime is disposed')
+        const priority = options.priority ?? 'normal'
+        const permission = name==='link.open' ? 'links.intercept' : name==='notification.show' ? 'notifications.intercept' : name==='share.create' ? 'sharing.intercept' : isDownloadOperation(name) ? 'downloads.intercept' : isLyricOperation(name) ? 'lyrics.intercept' : name === 'window.close' ? 'window.intercept' : name === 'account.switch' ? 'account.intercept' : isLibraryOperation(name) ? 'library.intercept' : isSearchOperation(name) ? 'search.intercept' : name==='player.resolve' || (PLAYBACK_OPERATION_NAMES as readonly string[]).includes(name) ? 'player.intercept' : null
+        if (!permission || !['early','normal','late'].includes(priority) || typeof handler !== 'function' || playbackHooks.has(name) || !declared.uses?.permissions?.some((row:any)=>row.name===permission)) throw Error('Invalid or undeclared operation hook')
+        playbackHooks.set(name,handler)
+        registerServiceJob(rpc(RPC.hooks.register,{name,priority}))
+        return () => {
+          if (playbackHooks.get(name) === handler) {
+            playbackHooks.delete(name)
+            if (!disposed) registerServiceJob(rpc(RPC.hooks.register,{name,priority:null}))
+          }
+        }
+      },
+      invalidate: async (name?: string) => {
+        if (disposed) throw Error('Plugin runtime is disposed')
+        if (name !== undefined && (typeof name !== 'string' || !playbackHooks.has(name))) {
+          throw Error('Hook is not registered: ' + String(name))
+        }
+        if (name === undefined && !playbackHooks.size) return
+        await rpc(RPC.hooks.invalidate, name === undefined ? {} : { name })
+      }
+    },
     plugins: {
       use: async (pluginId: string, service: string) => {
         const methods = await serviceRequest(RPC.plugins.use, {pluginId,service})
@@ -761,6 +791,21 @@ function context() {
         return () => {
           actions.delete(id)
           send('unregister', { kind: 'action', id })
+        }
+      },
+    },
+    aiTools: {
+      register: (id: string, handler: any) => {
+        if (typeof handler !== 'function')
+          throw new Error('Invalid AI tool handler: ' + id)
+        if (!declared.provides?.aiTools?.some((p: any) => p.id === id))
+          throw new Error('Undeclared AI tool: ' + id + ' — declare this id in ceru.plugin.json at provides.aiTools, then rebuild the plugin')
+        aiTools.set(id, handler)
+        send('register', { kind: 'ai-tool', id })
+        return () => {
+          if (aiTools.get(id) !== handler) return
+          aiTools.delete(id)
+          send('unregister', { kind: 'ai-tool', id })
         }
       },
     },
@@ -938,8 +983,9 @@ async function start() {
     if (initialized.lifecycleOnly) {
       Object.defineProperty(ctx, 'lifecycleOnly', { value: initialized.lifecycleOnly })
       const ignore = () => () => {}
-      for (const group of [ctx.providers, ctx.actions, ctx.playlistImporters, ctx.lyricConverters, ctx.services]) group.register = ignore
+      for (const group of [ctx.providers, ctx.actions, ctx.aiTools, ctx.playlistImporters, ctx.lyricConverters, ctx.services]) group.register = ignore
       ctx.hooks.on = ignore
+      ctx.hooks.invalidate = async () => {}
     }
     if (initialized.kind === 'web' && initialized.viewKind === 'component') {
       delete (globalThis as any).__ceruStart
@@ -1037,8 +1083,38 @@ window.addEventListener('message', async (event) => {
     }
     return
   }
-  if (message.type === 'host-event')
-    for (const handler of hostEvents.get(message.data.event) ?? []) handler(message.data.value)
+  if (message.type === 'host-event') {
+    let payloadValue = message.data.value
+    if (
+      message.data.event === 'ai.changed' &&
+      payloadValue &&
+      typeof payloadValue === 'object' &&
+      !Array.isArray(payloadValue)
+    ) {
+      const allowedAiEventKeys = new Set([
+        'configured',
+        'enabled',
+        'state',
+        'reason',
+        'provider',
+        'providerLabel',
+        'protocol',
+        'deployment',
+        'billingMode',
+        'requiresApiKey',
+        'hasApiKey',
+        'hasBaseUrl',
+        'model',
+        'capabilities',
+      ])
+      const clean: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(payloadValue as Record<string, unknown>)) {
+        if (allowedAiEventKeys.has(k)) clean[k] = v
+      }
+      payloadValue = clean
+    }
+    for (const handler of hostEvents.get(message.data.event) ?? []) handler(payloadValue)
+  }
   if (message.type === 'socket-event') {
     const { id, event, data } = message.data
     for (const handler of socketHandlers.get(id)?.get(event) ?? []) {
@@ -1144,7 +1220,7 @@ window.addEventListener('message', async (event) => {
         return null
       } : kind === 'operation-event' ? async (payload:any) => {
         let prevented = false
-        const freeze=(value:any):any=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value)}return value}
+        const freeze=(value:any):any=>{if(value&&typeof value==='object'&&!ArrayBuffer.isView(value)&&!Object.isFrozen(value)){Object.values(value).forEach(freeze);Object.freeze(value)}return value}
         const done = target.endsWith(':done')
         const event = Object.freeze({...freeze(payload), ...(!done ? {preventDefault:()=>{if(!operation.signal.aborted)prevented=true}} : {})})
         let failure: unknown
@@ -1160,7 +1236,7 @@ window.addEventListener('message', async (event) => {
         if(!state||!Object.hasOwn(state,'player')||!Object.hasOwn(state,'route')||!Object.hasOwn(state,'account'))state={player:null,route:null,account:null}
         let prevented = false, called = false, responded = false, response:unknown
         const resultOperation=isLyricOperation(target)||target==='share.create'
-        const freeze=(value:any):any=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value)}return value}
+        const freeze=(value:any):any=>{if(value&&typeof value==='object'&&!ArrayBuffer.isView(value)&&!Object.isFrozen(value)){Object.values(value).forEach(freeze);Object.freeze(value)}return value}
         const context = {input,source:Object.freeze(source),state:freeze(state),operation,preventDefault:()=>{prevented=true},respondWith:(result:unknown)=>{if(resultOperation){responded=true;response=result}else{if(result!==null)throw Error('Playback operations return null');prevented=true}}}
         Object.defineProperty(context,'state',{writable:false,configurable:false})
         const next = (value = context.input) => {
@@ -1181,13 +1257,19 @@ window.addEventListener('message', async (event) => {
           ? (input: any, operation: any) => guestHandler?.(method, input, operation)
           : kind === 'action'
             ? actions.get(target)
-            : kind === 'playlist-importer'
-              ? playlistImporters.get(target)?.[method]
-              : kind === 'lyric-converter'
-                ? lyricConverters.get(target)?.[method]
-                : providerMethod(providers.get(target), method)
+            : kind === 'ai-tool'
+              ? (aiTools.get(target) ??
+                  (() => {
+                    const decl = initialized.manifest?.provides?.aiTools?.find((t: any) => t.id === target)
+                    return decl?.action ? actions.get(decl.action) : undefined
+                  })())
+              : kind === 'playlist-importer'
+                ? playlistImporters.get(target)?.[method]
+                : kind === 'lyric-converter'
+                  ? lyricConverters.get(target)?.[method]
+                  : providerMethod(providers.get(target), method)
       if (typeof fn !== 'function') throw new Error('Method is not registered')
-      if (kind === 'action') actionContexts.set(id, operation as import('../../sdk/src/index').OperationContext)
+      if (kind === 'action' || kind === 'ai-tool') actionContexts.set(id, operation as import('../../sdk/src/index').OperationContext)
       const value = await fn(...args, operation)
       send('invoke-result', { id, value })
     } catch (error) {
@@ -1224,6 +1306,8 @@ async function dispose() {
   idleListeners.clear()
   routeObservers.clear()
   routeGuards.clear()
+  hostEvents.clear()
+  socketHandlers.clear()
   for (const cleanup of disposers.splice(0).reverse()) {
     try {
       await cleanup()
@@ -1231,6 +1315,9 @@ async function dispose() {
       console.error(error)
     }
   }
+  playbackHooks.clear()
+  actions.clear()
+  aiTools.clear()
   send('disposed')
 }
 window.addEventListener('pagehide', () => {

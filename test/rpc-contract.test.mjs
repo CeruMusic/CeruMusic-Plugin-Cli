@@ -124,9 +124,9 @@ test('dispatch checks own methods, authorization, validation and in-flight impor
   }
   const dispatch = createDispatcher(services, hooks)
   await assert.rejects(dispatch('toString', {}), /Unsupported/)
-  await assert.rejects(dispatch(RPC.services.player.play, { args: [{}, {}] }), /Denied/)
+  await assert.rejects(dispatch(RPC.services.player.play, { args: [undefined, {}] }), /Denied/)
   assert.equal(
-    await dispatch(RPC.services.player.play, { args: [{}, { permissionKey: 'allowed' }] }),
+    await dispatch(RPC.services.player.play, { args: [undefined, { permissionKey: 'allowed' }] }),
     true,
   )
   await assert.rejects(

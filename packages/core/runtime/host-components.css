@@ -184,3 +184,188 @@
 .ceru-hc-background::before { content: ''; position: absolute; inset: -12%; z-index: -1; background: inherit; filter: blur(34px) saturate(1.2); transform: scale(1.08); opacity: .8; }
 .ceru-hc-background::after { content: ''; position: absolute; inset: 0; background: linear-gradient(135deg, rgb(0 0 0 / 35%), transparent 54%, var(--ceru-hc-accent)); mix-blend-mode: screen; opacity: .3; pointer-events: none; }
 .ceru-hc-background canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* Modular Host AI Widgets (AiStatusBanner, AiPromptInput, AiQuestionCard, AiOptionPills, AiMessageCard) */
+.ceru-hc-ai-banner,
+.ceru-hc-ai-composer,
+.ceru-hc-ai-qcard,
+.ceru-hc-ai-pills,
+.ceru-hc-ai-msg {
+  color: var(--td-text-color-primary, CanvasText);
+  font: 13.5px/1.6 system-ui, -apple-system, sans-serif;
+  box-sizing: border-box;
+}
+.ceru-hc-ai-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--td-component-stroke, rgba(128, 128, 138, 0.2));
+  background: var(--td-bg-color-secondarycontainer, rgba(128, 128, 138, 0.08));
+}
+.ceru-hc-ai-banner.is-compact { padding: 6px 10px; border-radius: 999px; }
+.ceru-hc-ai-banner.is-warn {
+  border-color: rgba(255, 149, 0, 0.35);
+  background: rgba(255, 149, 0, 0.08);
+}
+.ceru-hc-ai-banner-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ceru-hc-ai-banner-copy { display: grid; gap: 2px; min-width: 0; }
+.ceru-hc-ai-banner-copy strong { font-size: 13px; font-weight: 600; }
+.ceru-hc-ai-banner-copy small { font-size: 12px; color: var(--td-text-color-secondary, GrayText); }
+.ceru-hc-ai-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: rgba(128, 128, 138, 0.5);
+}
+.ceru-hc-ai-dot.is-ready { background: #34c759; box-shadow: 0 0 6px rgba(52, 199, 89, 0.45); }
+.ceru-hc-ai-dot.is-warn { background: #ff9500; box-shadow: 0 0 6px rgba(255, 149, 0, 0.45); }
+
+.ceru-hc-ai-composer,
+.ceru-hc-ai-qcard {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--td-component-stroke, rgba(128, 128, 138, 0.2));
+  background: var(--td-bg-color-container, transparent);
+}
+.ceru-hc-ai-input-row { display: flex; align-items: flex-end; gap: 8px; }
+.ceru-hc-ai-textarea,
+.ceru-hc-ai-custom-input {
+  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  background: var(--td-bg-color-secondarycontainer, rgba(128, 128, 138, 0.07));
+  border: 1px solid var(--td-component-stroke, rgba(128, 128, 138, 0.2));
+  border-radius: 10px;
+  padding: 8px 11px;
+  resize: vertical;
+  outline: none;
+}
+.ceru-hc-ai-textarea:focus,
+.ceru-hc-ai-custom-input:focus {
+  border-color: var(--td-brand-color, #007aff);
+}
+.ceru-hc-ai-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ceru-hc-ai-chip {
+  font: 12.5px/1.4 system-ui, sans-serif;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--td-component-stroke, rgba(128, 128, 138, 0.22));
+  background: var(--td-bg-color-secondarycontainer, rgba(128, 128, 138, 0.06));
+  color: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.ceru-hc-ai-chip:hover:not(:disabled) { border-color: var(--td-brand-color, #007aff); }
+.ceru-hc-ai-chip.is-active {
+  background: var(--td-brand-color, #007aff);
+  border-color: var(--td-brand-color, #007aff);
+  color: #fff;
+}
+.ceru-hc-ai-btn {
+  font: 500 12.5px/1 system-ui, sans-serif;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--td-component-stroke, rgba(128, 128, 138, 0.24));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  flex: none;
+}
+.ceru-hc-ai-btn.is-primary {
+  background: var(--td-brand-color, #007aff);
+  border-color: var(--td-brand-color, #007aff);
+  color: #fff;
+}
+.ceru-hc-ai-btn.is-danger {
+  border-color: rgba(255, 59, 48, 0.4);
+  color: #ff3b30;
+}
+.ceru-hc-ai-btn:disabled,
+.ceru-hc-ai-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.ceru-hc-ai-qhead p { margin: 3px 0 0; font-size: 12.5px; color: var(--td-text-color-secondary, GrayText); }
+.ceru-hc-ai-qlist { display: grid; gap: 12px; }
+.ceru-hc-ai-qitem { display: grid; gap: 7px; }
+.ceru-hc-ai-qtitle { font-weight: 500; font-size: 13px; }
+.ceru-hc-ai-qtitle small { color: var(--td-text-color-secondary, GrayText); font-weight: 400; }
+.ceru-hc-ai-qactions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.ceru-hc-ai-pills { display: grid; gap: 6px; }
+.ceru-hc-ai-pills-title { font-size: 12.5px; color: var(--td-text-color-secondary, GrayText); }
+
+.ceru-hc-ai-msg {
+  padding: 12px 15px;
+  border-radius: 16px;
+  border: 1px solid var(--td-component-stroke, rgba(128, 128, 138, 0.18));
+  background: var(--td-bg-color-secondarycontainer, rgba(128, 128, 138, 0.06));
+  display: grid;
+  gap: 8px;
+}
+.ceru-hc-ai-msg.is-user {
+  background: rgba(0, 122, 255, 0.11);
+  border-color: rgba(0, 122, 255, 0.24);
+}
+.ceru-hc-ai-msg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.ceru-hc-ai-model-tag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(128, 128, 138, 0.14);
+  color: var(--td-text-color-secondary, GrayText);
+}
+.ceru-hc-ai-prose p,
+.ceru-hc-ai-prose ul,
+.ceru-hc-ai-prose pre,
+.ceru-hc-ai-prose blockquote { margin: 0 0 7px; }
+.ceru-hc-ai-prose > :last-child { margin-bottom: 0; }
+.ceru-hc-ai-heading { margin: 6px 0 4px; font-size: 14px; }
+.ceru-hc-ai-list { padding-left: 18px; }
+.ceru-hc-ai-quote {
+  padding: 6px 10px;
+  border-left: 3px solid var(--td-brand-color, #007aff);
+  color: var(--td-text-color-secondary, GrayText);
+}
+.ceru-hc-ai-code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(128, 128, 138, 0.14);
+}
+.ceru-hc-ai-pre {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(128, 128, 138, 0.12);
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+.ceru-hc-ai-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  background: var(--td-brand-color, #007aff);
+  animation: ceru-hc-blink 0.9s infinite;
+}
+@keyframes ceru-hc-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+.ceru-hc-ai-error { color: var(--td-error-color, #ff3b30); font-size: 12.5px; }
+.ceru-hc-ai-msg-foot { display: flex; gap: 10px; justify-content: flex-end; }
+.ceru-hc-ai-linkbtn {
+  border: 0;
+  background: none;
+  padding: 2px 6px;
+  font-size: 12px;
+  color: var(--td-text-color-secondary, GrayText);
+  cursor: pointer;
+}
+.ceru-hc-ai-linkbtn:hover { color: var(--td-brand-color, #007aff); }

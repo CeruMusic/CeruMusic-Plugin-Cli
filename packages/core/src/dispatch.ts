@@ -1,4 +1,10 @@
-import { CONTRACT, RPC, type ContractEntry, type RpcMethod } from './contract.js'
+import {
+  CONTRACT,
+  RPC,
+  redactPluginAiErrorMessage,
+  type ContractEntry,
+  type RpcMethod,
+} from './contract.js'
 import type { PermissionName, PluginManifest } from '@shiqianjiang/ceru-plugin-sdk'
 
 export interface DispatchHooks {
@@ -103,6 +109,13 @@ export function createDispatcher(services: HostServices, hooks: DispatchHooks) {
       return result
     } catch (error) {
       hooks.log.warn('plugin-rpc', hooks.pluginId, method, 'rejected')
+      if (name.startsWith('services.ai.')) {
+        const raw = error instanceof Error ? error.message : String(error ?? 'AI service error')
+        const sanitized = redactPluginAiErrorMessage(raw)
+        if (sanitized !== raw) {
+          throw new Error(sanitized)
+        }
+      }
       throw error
     } finally {
       clearTimeout(timeout)

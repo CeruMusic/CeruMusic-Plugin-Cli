@@ -102,4 +102,6 @@ export interface HooksAPI {
     ) => void | HookResult<Name> | HookInput<Name> | Promise<void | HookResult<Name> | HookInput<Name>>,
     options?: { priority?: HookPriority },
   ): () => void
+  /** Notify the Host that an active hook's internal state changed so cached outputs (e.g. displayed lyrics) can be re-evaluated without re-registering. */
+  invalidate(name?: HookOperationName): Promise<void>
 }

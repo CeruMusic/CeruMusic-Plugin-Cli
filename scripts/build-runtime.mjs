@@ -7,7 +7,7 @@ import { HOST_ICON_NAMES, PLAYER_REGIONS } from '../packages/sdk/dist/index.js'
 const runtimeRequire = createRequire(new URL('../packages/core/runtime/component-view.ts', import.meta.url))
 const runtimeVersion = async name => JSON.parse(await readFile(runtimeRequire.resolve(name + '/package.json'), 'utf8')).version
 const compatibility = JSON.stringify({
-  schemaVersion: 1, hostApi: '3.0.0', logicRuntime: 'ceru-js@1',
+  schemaVersion: 1, hostApi: '3.2.0', appVersion: '2.8.0', logicRuntime: 'ceru-js@1',
   componentLibraries: { vue: await runtimeVersion('vue'), 'tdesign-vue-next': await runtimeVersion('tdesign-vue-next') },
   regions: PLAYER_REGIONS.map(name => name + '@1'),
 }, null, 2) + '\n'
@@ -83,6 +83,8 @@ const pathOrId = { type: 'string', minLength: 1, maxLength: 4096 }
 for (const key of ['logic', 'share', 'server'])
   manifest.properties.entry.properties[key].properties.module = pathOrId
 manifest.properties.entry.properties.views.items.properties.module = pathOrId
+if (manifest.properties.provides.properties.aiSkills)
+  manifest.properties.provides.properties.aiSkills.items.properties.resource = pathOrId
 const schema = {
   $schema: 'http://json-schema.org/draft-07/schema#',
   title: 'Ceru Plugin Build Configuration',

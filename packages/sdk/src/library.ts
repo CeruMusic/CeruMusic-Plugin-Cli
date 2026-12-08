@@ -67,6 +67,8 @@ export interface LibraryAPI {
     getTracks(request: {
       target: PlaylistReference
       cursor?: string
+      /** Optional page size (`1..500`; defaults to `200` for local playlists, `100` for cloud playlists). */
+      limit?: number
       permissionKey: string
       operation: OperationContext
     }): Promise<Page<ContentEntity>>

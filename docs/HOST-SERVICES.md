@@ -2,12 +2,13 @@
 
 播放拦截内部消息：
 - `hooks.register` 仅登记声明过的操作，实际触发时检查授权。
+- `hooks.invalidate` 对应 `ctx.hooks.invalidate(name?)`，通知宿主已登记且已授权的拦截器内部状态已更新（例如歌词转换配置切换），以便宿主重算当前展示缓存。
 - `hooks.next` 继续当前插件自己的在途调用；过期或重复调用均拒绝。
 - `services.app.operations.list` 对应 `ctx.app.operations.list()`，返回可主动调用的操作名称、描述、输入/输出 JSON Schema 和执行权限。目录本身不授权。
 - `services.app.call` 对应 `ctx.app.call(name, input, call)`。例如 `track.like` 使用 `library.write`，不是 `library.intercept`；插件不能通过此接口使用钩子的临时私有引用。播放操作使用 `player.control`，下载使用 `downloads.create`，分享使用 `sharing.publish`，公开链接使用 `external.open`，关闭窗口使用 `window.control`。`notification.show` 不需要额外授权，目录中的 `permission` 为 `null`，调用时 `permissionKey` 可为空字符串。`share.create` 返回分享链接对象，其他当前工具成功时返回 `null`；未列出的操作不能调用。
 - `hooks.libraryNext` 仅用于声明并获准 `library.intercept` 的收藏钩子。`track.like` 的 `liked` 是目标状态，不是切换指令。私有歌曲引用只在本次调用内有效。
 - `hooks.resolveNext` 是 `player.resolve` 钩子内部的继续操作。`await next()` 返回 `{ ok }`，不会返回播放 URL 或音源凭据。首次失败后，整条管线允许一次使用不同输入的重试；成功后不能重试，也不能并行调用 `next`。
-- 桌面 v3 的 `ctx.favorites.add(refs, call)` 和 `ctx.favorites.remove(refs, call)` 也经过 `track.like`。两者接受本插件已声明音源的资源引用。加入时先核对整批歌曲都在当前队列；移除时按实际收藏匹配，不要求歌曲仍在队列，未收藏的引用不产生写入。重复引用只处理一次。钩子按歌曲执行，可以只取消其中一首；这不是批量事务。
+- 桌面 v3 的 `ctx.favorites.add(tracks, call)`、`ctx.favorites.remove(tracks, call)` 和 `ctx.favorites.toggle(track, call)` 也经过 `track.like` 拦截管线（`toggle` 在省略 `track` 时切换当前播放曲目并返回最新 `liked` 布尔值）；只读查询 `ctx.favorites.contains`、`ctx.favorites.isLiked`、`ctx.favorites.getCurrent` 和 `ctx.favorites.list` 需要 `library.read` 授权，支持本地歌单歌曲、本地音乐曲库（`providerId: 'local'`）以及任意公开在线音源歌曲，私有账号连接歌曲仍严格限定所属插件归属。`ctx.player.getState` 与 `player.changed` 在 `player.read` 下同时返回当前播放曲目的 `liked` 布尔状态。
 - 对私有歌曲，其他插件的钩子只拿到本次操作的临时歌曲标识和公开展示信息，不会拿到账户连接、原始 ID 或资源附带数据。需要收藏本插件拥有的私有资源时使用具名接口，不要把临时标识传给 `ctx.app.call`。
 - `hooks.searchNext` 是 `search.query` 的内部续调，仅限有 `search.intercept` 授权的插件。可改写 `query`，不能替换用户选择的音源或搜索类别。
 - `search.suggest` 共用这一权限和续调接口。输入 `{ query, items: string[] }` 只包含当前输入和本次音源建议，不含本地搜索历史。可以增删或重排建议；不能更改输入词或通过 `preventDefault()` 取消操作。
@@ -321,9 +322,14 @@ SDK 还提供 `ctx.library.playlists.list/getTracks/import`，供确实需要直
 | `services.queue.replace` | player.control |
 | `services.queue.remove` | player.control |
 | `services.queue.reorder` | player.control |
+| `services.queue.clear` | player.control |
 | `services.favorites.contains` | library.read |
+| `services.favorites.isLiked` | library.read |
+| `services.favorites.getCurrent` | library.read |
+| `services.favorites.list` | library.read |
 | `services.favorites.add` | library.write |
 | `services.favorites.remove` | library.write |
+| `services.favorites.toggle` | library.write |
 | `services.history.list` | player.read |
 | `services.downloads.list` | downloads.manage |
 | `services.downloads.create` | downloads.create |
@@ -360,7 +366,16 @@ SDK 还提供 `ctx.library.playlists.list/getTracks/import`，供确实需要直
 | `services.devices.select` | devices.control |
 | `services.devices.refreshDlna` | devices.control |
 | `services.devices.disconnectDlna` | devices.control |
+| `services.ai.getStatus` | 无独立权限；仅返回宿主 AI 启停、密钥就绪诊断与模型/协议类型摘要，不含密钥 |
 | `services.ai.generate` | ai.use |
+| `services.ai.chat` | ai.use |
+| `services.ai.generateJson` | ai.use |
+| `services.ai.promptInput` | 无独立权限；弹出提问输入部件收集文本，不消耗模型额度 |
+| `services.ai.askQuestions` | 无独立权限；弹出多维结构化提问/问卷卡片部件，不消耗模型额度 |
+| `services.ai.pickOption` | 无独立权限；弹出快捷选项胶囊/卡片选择部件，不消耗模型额度 |
+| `services.ai.openCopilot` | ai.use |
+| `services.ai.openSettings` | 无独立权限；对象归属仍由宿主校验 |
+| `services.ai.askDialog` | ai.use |
 | `services.tasks.schedule` | background.run |
 | `services.tasks.cancel` | background.run |
 | `library.playlists.list` | library.read |
@@ -492,6 +507,8 @@ ctx.actions.register('lookup.song', async input => {
 | `track.started` | `player.read` | `{ track: { title, artist, source } }`。仅选中而未播放不会触发，暂停后继续不重复触发。 |
 | `track.finished` | `player.read` | `{ track, playedMs, completed }`。结束或换歌时结算，跳过、暂停、缓冲的时间不算。实际收听超过曲长的一半或 240000 毫秒才标为完成；未知曲长只用四分钟阈值。 |
 | `route.changed` | `route.read` | `{ from, to }`。成功切换路径后只给路由名，未具名为 null。不暴露路径、搜索条件、查询参数或账号。 |
+| `favorites.changed` | `library.read` | `{ track, liked, playlistId }`。「我的喜欢」收藏状态变更时派发；私有歌曲不向非归属插件暴露连接引用。 |
+| `ai.changed` | 无独立权限 | `HostAiStatus`。用户在宿主中启停 AI 服务、填写/清除密钥或切换服务商/模型类型时派发，不含 API Key。 |
 
 歌曲事件不携带文件路径、试听地址、凭据或完整资源引用。
 <!-- Operation listener registration is an internal RPC, implemented by ctx.events.on. -->

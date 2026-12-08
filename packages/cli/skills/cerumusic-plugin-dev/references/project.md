@@ -21,6 +21,8 @@ npm ls @shiqianjiang/ceru-plugin-cli @shiqianjiang/ceru-plugin-sdk
 | Logic module | `manifest.entry.logic.module` (e.g. `logic.main`) | Top-level `entries["logic.main"]` points to the source file. The desktop loads the built Logic. |
 | Provider / importer | `manifest.provides.providers[].id` / `importers[].id` | First argument to `ctx.providers.register` / `ctx.playlistImporters.register`. A method name such as `tracks.search` identifies the implementation inside the provider. |
 | Action | `manifest.provides.actions[].id` | `ctx.actions.register(id, handler)`. A component calls that action via `useAction(id)`. |
+| AI Agent tool | `manifest.provides.aiTools[].id` and `.name` | `ctx.aiTools.register(id, handler)` (or `"action"` fallback). The Host AI Agent invokes the tool by its explicit `snake_case` `.name` after `PluginCore` validates `inputSchema`. |
+| AI Agent skill | `manifest.provides.aiSkills[].id` and `.resource` / `.instructions` | Relative `.md` path in `resource` auto-bundles into `resources`; Host AI Agent loads the skill into **插件扩展技能** while the plugin is enabled. |
 | Page, view, view module | `manifest.ui.pages[].id` → `page.view` → `manifest.entry.views[].id` → `view.module` | Open a page with its page ID. Send state to the view ID. Map web/component module IDs to source files via `entries`. Native views use their declared descriptor. |
 | Permission declaration | `manifest.uses.permissions[].key` and `.name` | The author chooses the key, for example `catalog-http`. The name is a capability such as `network.request`. Pass the key to calls accepting `permissionKey`. |
 

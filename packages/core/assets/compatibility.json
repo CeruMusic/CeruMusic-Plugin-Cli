@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
-  "hostApi": "3.0.0",
+  "hostApi": "3.2.0",
+  "appVersion": "2.8.0",
   "logicRuntime": "ceru-js@1",
   "componentLibraries": {
     "vue": "3.5.43",

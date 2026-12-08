@@ -4,6 +4,7 @@ import { PluginCore } from '../packages/core/dist/index.js'
 import { NodePluginSandbox } from '../packages/core/dist/node.js'
 import { readArtifact } from '../packages/issuer/dist/index.js'
 import { createServer } from 'node:http'
+import { gzipSync } from 'node:zlib'
 import { requestNetwork } from '../packages/core/dist/network.js'
 
 const manifest = {
@@ -85,5 +86,38 @@ test('network broker denies LAN until separately granted and aborts requests', a
     await assert.rejects(requestNetwork({ url }, () => true, controller.signal))
   } finally {
     await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('a raw response preserves the HTTP entity and reason across a redirect', async () => {
+  const text = '{  "x": 1, "x": 2 }\r\n'
+  const gzip = gzipSync(text)
+  const encodings = []
+  const server = createServer((req, res) => {
+    encodings.push(req.headers['accept-encoding'])
+    if (req.url === '/redirect') {
+      res.writeHead(302, { Location: '/gzip' }).end()
+    } else {
+      res.writeHead(207, 'LX fixture status', { 'Content-Encoding': 'gzip' }).end(gzip)
+    }
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/redirect'
+    const raw = await requestNetwork({ url, preferRawResponse: true }, () => true)
+    assert.equal(raw.status, 207)
+    assert.equal(raw.statusMessage, 'LX fixture status')
+    assert.equal(raw.bodyEncoding, 'utf8')
+    assert.equal(raw.body, gzip.toString('utf8'))
+    assert.deepEqual(Buffer.from(raw.rawBase64, 'base64'), gzip)
+    assert.equal(raw.headers['content-encoding'], 'gzip')
+    assert.equal(raw.url.endsWith('/gzip'), true)
+    assert.deepEqual(encodings, [undefined, undefined])
+    await requestNetwork({ url, preferRawResponse: true, headers: { 'accept-encoding': 'gzip' } }, () => true)
+    assert.deepEqual(encodings.slice(2), ['gzip', 'gzip'])
+    assert.deepEqual((await requestNetwork({ url }, () => true)).body, { x: 2 })
+    await assert.rejects(requestNetwork({ url, preferRawResponse: true }, () => false), /局域网/)
+  } finally {
+    await new Promise(resolve => server.close(resolve))
   }
 })

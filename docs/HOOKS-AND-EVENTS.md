@@ -60,7 +60,7 @@ ctx.hooks.on('lyrics.transform', async (op, next) => {
 
 `ctx.events.on('player.pause:done', event => { /* event.input, result, prevented, handledBy, failed */ })` 在操作结束后接收最终输入、公开结果、取消标记、参与改写或取消的插件 ID，以及宿主执行失败标记。完成事件不能取消操作，安全模式下仍可接收。播放、歌单、账号、歌词、下载、分享分别要求 `player.read`、`library.read`、`account.profile`、`player.read`、`downloads.manage`、`music.read`；搜索、公开链接、软件内提示和窗口关闭分别要求 `search.read`、`links.read`、`notifications.read`、`window.read`。注销函数和权限撤销都会停止后续投递；事件监听同样受预算与重复失败暂停机制限制。
 
-`op.state` 是本次处理前取得的只读现场快照，包含 `player`、`route` 和 `account`。它们分别需要 `player.read`、`route.read` 和 `account.profile`；没有授权或暂时不可读取时为 `null`。播放摘要不含原始私有歌曲 ID、文件路径、连接凭据或私有数据；账号只含公开登录摘要。权限在等待读取期间撤销时不会继续暴露旧结果。快照只用于辅助判断，不可修改它来改变宿主状态。离线作者测试默认提供三项均为空的冻结快照。
+`op.state` 是本次处理前取得的只读现场快照，包含 `player`（含当前歌曲是否已喜欢 `liked`）、`route` 和 `account`。它们分别需要 `player.read`、`route.read` 和 `account.profile`；没有授权或暂时不可读取时为 `null`。播放摘要不含原始私有歌曲 ID、文件路径、连接凭据或私有数据；账号只含公开登录摘要。权限在等待读取期间撤销时不会继续暴露旧结果。快照只用于辅助判断，不可修改它来改变宿主状态。离线作者测试默认提供三项均为空的冻结快照。此外，具备 `library.read` 权限的插件还可通过 `ctx.events.on('favorites.changed', ...)` 订阅收藏状态变更（`{ track, liked, playlistId }`）。
 
 下载处理器的执行预算为 3000 ms，不包含等待下游的时间。用户直接发起的下载被拦截后会提示处理插件，并可在 30 秒内“撤销本次”：仅当本次任务尚未开始时，取消这些任务并以原始选项重新入队，跳过两种下载钩子。已经开始下载或保存的文件不会回滚。插件发起的下载在等待期间被停用或撤销授权，会停止后续入队。
 

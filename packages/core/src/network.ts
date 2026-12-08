@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { isUtf8 } from 'node:buffer'
 import { Agent as HttpAgent } from 'node:http'
 import { Agent as HttpsAgent } from 'node:https'
 import { lookup } from 'node:dns/promises'
@@ -52,6 +53,8 @@ export async function requestNetwork(
   redirects = 0,
 ): Promise<any> {
   const binary = input.responseType === 'arraybuffer'
+  // Guest RPC carries JSON. Opt-in callers decode the exact entity bytes themselves.
+  const rawResponse = input.preferRawResponse === true && !binary
   if (input.responseType !== undefined && !binary) throw Error('Unsupported HTTP responseType')
   const url = new URL(input.url)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
@@ -80,7 +83,8 @@ export async function requestNetwork(
     const response = await axios.request({
       url: url.href,
       method: input.method ?? 'GET',
-      headers,
+      // Raw callers receive the encoded entity, so only negotiate compression when requested.
+      headers: rawResponse ? { 'Accept-Encoding': false, ...headers } : headers,
       data: input.body,
       httpAgent,
       httpsAgent,
@@ -90,6 +94,7 @@ export async function requestNetwork(
       maxContentLength: (binary ? 1 : 16) * 1024 * 1024,
       maxBodyLength: 4 * 1024 * 1024,
       responseType: 'arraybuffer',
+      decompress: !rawResponse,
       validateStatus: () => true,
       signal,
     })
@@ -119,7 +124,13 @@ export async function requestNetwork(
       )
     }
     let body: any
-    if (binary) {
+    let rawBase64: string | undefined
+    if (rawResponse) {
+      const bytes = response.data as Buffer
+      body = bytes.toString('utf8')
+      // Valid UTF-8 round-trips from text. Malformed sequences need the original bytes too.
+      if (!isUtf8(bytes)) rawBase64 = bytes.toString('base64')
+    } else if (binary) {
       // Own an exact-sized backing store before transferring it to the worker.
       body = Uint8Array.from(response.data as Uint8Array).buffer
     } else {
@@ -128,6 +139,7 @@ export async function requestNetwork(
     }
     return {
       status: response.status,
+      ...(rawResponse ? { bodyEncoding: 'utf8', rawBase64, statusMessage: response.statusText } : {}),
       headers: Object.fromEntries(
         Object.entries(response.headers)
           .filter(

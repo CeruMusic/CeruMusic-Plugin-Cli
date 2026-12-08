@@ -46,3 +46,85 @@ test('failed sends release their operation and old workers cannot close a new ge
   await worker.start(artifact)
   assert.equal((await worker.invoke('action', 'state', '', [3])).input, 3)
 })
+
+test('intentional dispose emits no spurious closed event, pre-aborted signals skip RPC, and hooks.invalidate works cleanly', async t => {
+  const closedEvents = []
+  const invalidated = []
+  const errorLogs = []
+  const hookManifest = {
+    manifestVersion: 3,
+    id: 'test.hook-lifecycle',
+    name: 'Hook Lifecycle',
+    version: '1.0.0',
+    engines: { hostApi: '^3.0.0', logicRuntime: 'ceru-js@1' },
+    entry: { logic: { module: 'logic.main' } },
+    provides: {
+      actions: [
+        { id: 'invalidate', title: 'Invalidate' },
+        { id: 'abortedRpc', title: 'Aborted RPC' },
+      ],
+    },
+    uses: {
+      permissions: [
+        { key: 'lyrics', name: 'lyrics.intercept', reason: 'Transform lyrics' },
+        { key: 'read', name: 'player.read', reason: 'Read player' },
+      ],
+    },
+  }
+  const hookArtifact = readArtifact(
+    'exports.manifest=' +
+      JSON.stringify(hookManifest) +
+      `;
+    exports.activate = function (ctx) {
+      const off = ctx.hooks.on('lyrics.transform', async (_op, next) => await next())
+      ctx.effects.add(off)
+      ctx.actions.register('invalidate', async (name) => {
+        await ctx.hooks.invalidate(name ?? undefined)
+        return 'ok'
+      })
+      ctx.actions.register('abortedRpc', async (_input, operation) => {
+        await new Promise((resolve) => operation.signal.addEventListener('abort', resolve, { once: true }))
+        return ctx.player.getState({ permissionKey: 'read', operation })
+      })
+    }
+  `,
+  )
+  let playerStateCalls = 0
+  const worker = new NodePluginSandbox(
+    async (method, data) => {
+      if (method === 'hooks.invalidate') {
+        invalidated.push(data)
+        return null
+      }
+      if (method === 'services.player.getState') {
+        playerStateCalls++
+        return null
+      }
+      return null
+    },
+    (type, data) => {
+      if (type === 'closed') closedEvents.push(data)
+      if (type === 'log' && data?.level === 'error') errorLogs.push(data)
+    },
+  )
+  t.after(() => worker.dispose())
+  await worker.start(hookArtifact)
+
+  // Valid registered hook invalidation succeeds; unregistered hook name rejects
+  assert.equal(await worker.invoke('action', 'invalidate', '', ['lyrics.transform']), 'ok')
+  assert.deepEqual(invalidated, [{ name: 'lyrics.transform' }])
+  await assert.rejects(worker.invoke('action', 'invalidate', '', ['lyrics.load']), /not registered/)
+
+  // Pre-aborted operation signal must reject immediately inside sandbox without dispatching RPC to host
+  const abortController = new AbortController()
+  const abortedCall = worker.invoke('action', 'abortedRpc', '', [null], abortController.signal)
+  setTimeout(() => abortController.abort(), 15)
+  await assert.rejects(abortedCall, /cancelled/i)
+  assert.equal(playerStateCalls, 0)
+
+  // Intentional dispose must NOT emit 'closed' after worker.terminate() completes
+  worker.dispose()
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.deepEqual(closedEvents, [])
+  assert.deepEqual(errorLogs, [])
+})

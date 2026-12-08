@@ -59,10 +59,17 @@
           "type": "object",
           "properties": {
             "hostApi": {
-              "const": "^3.0.0"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             },
             "logicRuntime": {
               "const": "ceru-js@1"
+            },
+            "ceruMusic": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
             },
             "libraries": {
               "type": "object",
@@ -696,6 +703,143 @@
                 "required": [
                   "id",
                   "title"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "aiTools": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{1,63}$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "action": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+                  },
+                  "risk": {
+                    "enum": [
+                      "read",
+                      "mutate",
+                      "destructive"
+                    ]
+                  },
+                  "confirmation": {
+                    "enum": [
+                      "auto",
+                      "confirm"
+                    ]
+                  },
+                  "examples": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "title",
+                  "description"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "aiSkills": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "resource": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "alwaysActive": {
+                    "type": "boolean"
+                  },
+                  "triggers": {
+                    "type": "array",
+                    "maxItems": 24,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "examples": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "tools": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "description"
                 ],
                 "additionalProperties": false
               }

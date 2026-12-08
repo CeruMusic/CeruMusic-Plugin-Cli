@@ -29,14 +29,37 @@ Use the returned file handle for the read. Test with a UTF-8 file containing exa
 
 | User intent | Select and verify |
 | --- | --- |
-| Seek or reorder the queue | `ctx.player.seek(positionMs, call)` uses milliseconds. `ctx.queue.get(readCall)` returns `items` and `revision`. Pass the refs and the read revision to `ctx.queue.reorder(refs, revision, controlCall)`. On a stale revision, reread and reassess the intended order. |
+| Seek, clear or reorder the queue | `ctx.player.seek(positionMs, call)` uses milliseconds. `ctx.player.play(track, call)` resumes when `track` is `undefined`, or plays a `ResourceRef` / `ContentEntity`. `ctx.queue.get(readCall)` returns `items` and `revision`. Pass the refs and the read revision to `ctx.queue.reorder(refs, revision, controlCall)`, or clear via `ctx.queue.clear(controlCall)`. On a stale revision, reread and reassess the intended order. |
 | Invoke a desktop operation | `ctx.app.operations.list()` returns the available operation names, schemas and permission names. Invoke a supported name via `ctx.app.call(name, input, { permissionKey, operation })`. For example, `playlist.create` returns `null`. If the next step needs the created playlist, read the library and resolve the actual target. |
 | Save a plugin preference | Read `await ctx.storage.get('display-mode')`. A missing local key returns `null`. Validate the value against the supported options before use. Write a JSON value with `ctx.storage.set(key, value)`. Test a fresh install and an upgrade that already has the key. |
 | Share a stored value | On a host supporting structured keys the owner can set `{ key, readableBy: [readerPluginId] }`. The reader uses `get({ pluginId: ownerId, key })`. An empty allowlist revokes sharing. External reads may reject. Use this for shared JSON data, and use a declared service for callable behavior. |
 | Read config or account state | `ctx.config.get()` reads effective configuration. Store mutable preferences in storage. `ctx.account` accesses the desktop user's session. `ctx.accounts` manages the plugin's own upstream connections. |
-| Use other host services | For favorites, history, local music, clipboard, settings, downloads, devices, rooms, AI, window controls, tasks and hotkeys, inspect the specific method on `HostServices`, its availability and its permission declaration. Register user-triggered callbacks with the matching action ID. For hotkeys, retain and dispose the registration. |
+| Check or update favorites ("我的喜欢") | Current song: `(await ctx.player.getState(playerReadCall)).liked` (`player.read`), `await ctx.favorites.getCurrent(libraryReadCall)` (`{ track, liked, playlistId }`, `library.read`), or toggle atomically via `await ctx.favorites.toggle(undefined, libraryWriteCall)` (`library.write`, returns new `liked: boolean`). Lookup any local playlist song, local music file (`source: 'local'`) or online track (`source: 'wy'` / `'tx'` / `'kg'` / `'kw'` / `'mg'`): `await ctx.favorites.isLiked(target, libraryReadCall)` or batch `await ctx.favorites.contains(targets, libraryReadCall)` (up to 500 items; `target` accepts `ContentEntity`, `ResourceRef` or `{ source, id }` / `{ providerId, id }`). Browse liked tracks with `ctx.favorites.list(cursor, libraryReadCall)`. Add/remove/toggle with `ctx.favorites.add`, `ctx.favorites.remove`, and `ctx.favorites.toggle(target, libraryWriteCall)` (`library.write`). Subscribe to live changes via `ctx.events.on('favorites.changed', e => ...)` (`library.read`) or `ctx.events.on('player.changed', s => ...)` (`player.read`). |
+| Call Host AI APIs, modular widgets or whole AI UI | Without permission prompt: `await ctx.ai.getStatus()` inspects readiness (`configured`, `enabled`, `state`: `'ready' \| 'disabled' \| 'missing_api_key' \| 'missing_base_url' \| 'missing_model'`, `reason`) and Host AI type (`provider`, `protocol`, `deployment`, `billingMode`, `model`) with zero secrets exposed, `ctx.events.on('ai.changed', s => ...)` observes changes, `ctx.ai.openSettings(operation?)` opens Host AI setup, and `ctx.ai.promptInput` / `ctx.ai.askQuestions` / `ctx.ai.pickOption` open standalone Host input/question/option UI widgets. In Vue views, `useHostComponents()` also provides `AiStatusBanner`, `AiPromptInput`, `AiQuestionCard`, `AiOptionPills`, and `AiMessageCard`. With `ai.use` (Host shows an explicit token/fee caution dialog): `ctx.ai.generate`, `ctx.ai.chat`, `ctx.ai.generateJson`, `ctx.ai.askDialog`, and `ctx.ai.openCopilot`. See [AI Agent & Host AI services](ai-agent.md). |
+| Use other host services | For history, local music, clipboard, settings, downloads, devices, rooms, window controls, tasks and hotkeys, inspect the specific method on `HostServices`, its availability and its permission declaration. Register user-triggered callbacks with the matching action ID. For hotkeys, retain and dispose the registration. |
 
 [SDK signatures](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.3/packages/sdk/src/services.ts) · [Permission per method](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.3/packages/core/src/contract.ts) · [Storage key and ACL types](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.3/packages/sdk/src/storage.ts) · [Desktop service wiring](https://github.com/timeshiftsauce/CeruMusic/blob/v2.6.1/src/main/services/plugin/hostServices.ts)
+
+## Favorites ("我的喜欢") and current track liked status
+
+Before calling newly added methods on older hosts, inspect `(await ctx.capabilities.get('favorites')).methods`.
+
+- **Current playing track liked state**:
+  - If the plugin already holds `player.read`, `const state = await ctx.player.getState(playerCall)` includes `state.liked: boolean` (`false` when idle or unliked), and `ctx.events.on('player.changed', state => ...)` re-fires immediately whenever the current track is liked or unliked. Hook handlers with `player.read` also receive `op.state.player?.liked`.
+  - With `library.read`, `await ctx.favorites.getCurrent(libraryReadCall)` returns `{ track, liked, playlistId }` (`playlistId` is `null` if the user has not created `"我的喜欢"` yet — read queries never throw on a missing favorites playlist).
+- **Check whether local or online songs are already liked (`library.read`)**:
+  - Single lookup: `await ctx.favorites.isLiked(target, libraryReadCall)` -> `boolean`.
+  - Batch lookup (up to 500 items): `await ctx.favorites.contains(targets, libraryReadCall)` -> `boolean[]` aligned with `targets`.
+  - `target` (`FavoriteTrackTarget`) accepts any of:
+    1. A `ContentEntity` returned by `ctx.library.playlists.getTracks`, `ctx.localMusic.list`, `ctx.music.search`, `ctx.queue.get`, or `ctx.player.getState`;
+    2. A `ResourceRef` (`{ kind: 'track', providerId: 'wy', id: '186016' }` or `{ kind: 'track', providerId: 'local', id: '...' }`, with or without `scope: 'provider'`);
+    3. A lightweight lookup `{ source: 'local', id }` / `{ providerId: 'wy', id }`.
+  - Cross-plugin isolation: public and local tracks can be queried freely, whereas private `connectionId` tracks belonging to another plugin are rejected by `CORE`.
+- **Browse, mutate, toggle, and observe**:
+  - `await ctx.favorites.list(cursor, libraryReadCall)` returns `Page<ContentEntity>` (`library.read`).
+  - `await ctx.favorites.add(tracks, libraryWriteCall)` and `await ctx.favorites.remove(tracks, libraryWriteCall)` (`library.write`).
+  - `await ctx.favorites.toggle(target, libraryWriteCall)` (`library.write`) atomically flips the liked state of `target` (or the currently playing song when `target` is `undefined`) through the `track.like` hook pipeline and returns the post-operation `liked: boolean`.
+  - `ctx.events.on('favorites.changed', ({ track, liked, playlistId }) => ...)` observes live like/unlike updates (`library.read`).
 
 ## DLNA discovery and disconnect
 

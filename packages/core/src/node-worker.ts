@@ -248,6 +248,14 @@ parentPort!.on('message', async (message) => {
                 try {
                   deliver({ type: 'timer', id: value.id })
                 } catch (error) {
+                  for (const handle of timers.values()) {
+                    clearTimeout(handle)
+                    clearInterval(handle)
+                  }
+                  timers.clear()
+                  ciphers.clear()
+                  streamInputs.clear()
+                  streamReplies.clear()
                   parentPort!.postMessage({
                     type: 'failed',
                     generation,

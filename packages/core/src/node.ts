@@ -103,7 +103,7 @@ export class NodePluginSandbox {
       worker.on('exit', () => {
         clearTimeout(timer)
         reject(new Error('Plugin runtime stopped'))
-        if (this.generation !== generation) return
+        if (this.worker !== worker) return
         this.dispose()
         this.event('closed', { reason: this.failure })
       })

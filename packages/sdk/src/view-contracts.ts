@@ -1,5 +1,14 @@
 import type { AllowedComponentProps, Ref, VNodeProps } from 'vue'
-import type { JsonObject, JsonValue, HostIconName } from './index.js'
+import type {
+  AiOptionChoice,
+  AiQuestionField,
+  HostAiStatus,
+  HostIconName,
+  JsonObject,
+  JsonValue,
+} from './index.js'
+
+export type { AiOptionChoice as HostAiOption, AiQuestionField as HostAiQuestion }
 
 export interface HostMediaItem {
   title: string
@@ -69,6 +78,61 @@ export interface HostComponents {
   PageHeader: ViewComponent<HostTextProps & { description?: string }>
   EmptyState: ViewComponent<HostTextProps & { description?: string }>
   LoadingState: ViewComponent<HostTextProps>
+  /** Encapsulated Host AI readiness & active AI type banner/badge with optional one-click configure action. */
+  AiStatusBanner: ViewComponent<{
+    status?: HostAiStatus | null
+    compact?: boolean
+    configureText?: string
+    configureAction?: string
+    onConfigure?: () => void
+  }>
+  /** Encapsulated Apple-style AI prompt input bar with quick suggestion chips, Enter-to-send, and loading/stop button. */
+  AiPromptInput: ViewComponent<{
+    modelValue?: string
+    placeholder?: string
+    suggestions?: readonly string[]
+    loading?: boolean
+    disabled?: boolean
+    submitText?: string
+    action?: string
+    'onUpdate:modelValue'?: (value: string) => void
+    onSubmit?: (prompt: string) => void
+    onStop?: () => void
+  }>
+  /** Encapsulated structured multi-question / preference questionnaire widget (single-select, multi-select, custom input). */
+  AiQuestionCard: ViewComponent<{
+    title?: string
+    description?: string
+    questions?: readonly AiQuestionField[]
+    submitText?: string
+    skipText?: string
+    allowSkip?: boolean
+    disabled?: boolean
+    action?: string
+    onSubmit?: (answers: Record<string, string | string[]>) => void
+    onSkip?: () => void
+  }>
+  /** Encapsulated quick option / follow-up suggestion capsule picker widget. */
+  AiOptionPills: ViewComponent<{
+    title?: string
+    options?: readonly (string | AiOptionChoice)[]
+    selected?: string
+    disabled?: boolean
+    action?: string
+    onSelect?: (value: string) => void
+  }>
+  /** Encapsulated AI Markdown message / streaming answer card with model badge, streaming caret, Copy and Retry actions. */
+  AiMessageCard: ViewComponent<{
+    text?: string
+    title?: string
+    role?: 'assistant' | 'user'
+    model?: string
+    streaming?: boolean
+    error?: string
+    copyable?: boolean
+    onCopy?: (text: string) => void
+    onRetry?: () => void
+  }>
 }
 export interface ViewBridge {
   readonly region?: import('./regions.js').MountedRegion

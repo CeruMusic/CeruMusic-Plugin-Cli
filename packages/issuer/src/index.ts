@@ -13,17 +13,24 @@ import { pipeline } from 'node:stream/promises'
 import { parse, parseExpressionAt } from 'acorn'
 import { assertComponentPolicy } from './component-policy.js'
 import { Ajv } from 'ajv'
-import { valid, validRange } from 'semver'
-import type { JsonObject, JsonValue, PluginManifest } from '@shiqianjiang/ceru-plugin-sdk/manifest'
+import { intersects, valid, validRange } from 'semver'
+import type {
+  AIToolInputSchema,
+  JsonObject,
+  JsonValue,
+  PluginManifest,
+} from '@shiqianjiang/ceru-plugin-sdk/manifest'
 import { HOST_MODULE_NAMES, PERMISSION_NAMES } from '@shiqianjiang/ceru-plugin-sdk/catalog'
 
 export const FORMAT_VERSION = 2
+export const AI_TOOL_NAME_PATTERN = '^[a-z][a-z0-9_]{1,63}$'
 export const LIMITS = {
   file: 10 * 1024 * 1024,
   nativeFile: 50 * 1024 * 1024,
   header: 256 * 1024,
   delivery: 16 * 1024,
   resources: 32 * 1024 * 1024,
+  aiSkillResource: 64 * 1024,
   nodes: 500_000,
 }
 const START = '/* @ceru-plugin-v2\n'
@@ -221,8 +228,9 @@ export const MANIFEST_SCHEMA = object(
     config: { type: 'object', additionalProperties: true },
     engines: object(
       {
-        hostApi: { const: '^3.0.0' },
+        hostApi: { type: 'string', minLength: 1, maxLength: 64 },
         logicRuntime: { const: 'ceru-js@1' },
+        ceruMusic: { type: 'string', minLength: 1, maxLength: 64 },
         libraries: object({ vue: string, react: string, 'react-dom': string }),
       },
       ['hostApi', 'logicRuntime'],
@@ -373,6 +381,62 @@ export const MANIFEST_SCHEMA = object(
         ),
       },
       actions: list(object({ id, title: string, description: string, view: id }, ['id', 'title'])),
+      aiTools: {
+        type: 'array',
+        maxItems: 64,
+        items: object(
+          {
+            id,
+            name: { type: 'string', pattern: AI_TOOL_NAME_PATTERN },
+            title: { type: 'string', minLength: 1, maxLength: 120 },
+            description: { type: 'string', minLength: 1, maxLength: 2048 },
+            inputSchema: { type: 'object', additionalProperties: true },
+            action: id,
+            risk: { enum: ['read', 'mutate', 'destructive'] },
+            confirmation: { enum: ['auto', 'confirm'] },
+            examples: {
+              type: 'array',
+              maxItems: 8,
+              uniqueItems: true,
+              items: { type: 'string', minLength: 1, maxLength: 200 },
+            },
+          },
+          ['id', 'name', 'title', 'description'],
+        ),
+      },
+      aiSkills: {
+        type: 'array',
+        maxItems: 32,
+        items: object(
+          {
+            id,
+            name: { type: 'string', minLength: 1, maxLength: 120 },
+            description: { type: 'string', minLength: 1, maxLength: 512 },
+            resource: id,
+            instructions: { type: 'string', minLength: 1, maxLength: 32768 },
+            alwaysActive: { type: 'boolean' },
+            triggers: {
+              type: 'array',
+              maxItems: 24,
+              uniqueItems: true,
+              items: { type: 'string', minLength: 1, maxLength: 80 },
+            },
+            examples: {
+              type: 'array',
+              maxItems: 8,
+              uniqueItems: true,
+              items: { type: 'string', minLength: 1, maxLength: 200 },
+            },
+            tools: {
+              type: 'array',
+              maxItems: 32,
+              uniqueItems: true,
+              items: { type: 'string', minLength: 1, maxLength: 128 },
+            },
+          },
+          ['id', 'name', 'description'],
+        ),
+      },
       services: list(
         object({ id, version: string, methods: strings, description: string }, [
           'id',
@@ -583,7 +647,17 @@ export function validateManifest(value: unknown): asserts value is PluginManifes
     )
   }
   const manifest = value as unknown as PluginManifest
-  const { entry, provides, uses, ui } = manifest
+  const { engines, entry, provides, uses, ui } = manifest
+  ensure(
+    Boolean(validRange(engines.hostApi)) && intersects(engines.hostApi, '>=3.0.0 <4.0.0'),
+    'Invalid manifest/engines/hostApi: must be a valid v3 semver range (e.g. ^3.0.0 or ^3.1.0)',
+  )
+  if (engines.ceruMusic !== undefined) {
+    ensure(
+      Boolean(validRange(engines.ceruMusic)),
+      'Invalid manifest/engines/ceruMusic: must be a valid semver range (e.g. >=2.7.0)',
+    )
+  }
   const unique = (values: string[], label: string) =>
     ensure(new Set(values).size === values.length, 'Duplicate ' + label)
   for (const [label, items] of Object.entries({ ...provides, ...ui, views: entry.views })) {
@@ -736,6 +810,273 @@ export function validateManifest(value: unknown): asserts value is PluginManifes
   }
   if (provides?.guestAdapters?.length)
     ensure(manifest.guestPolicy, 'guestPolicy is required for a guest adapter')
+  const aiTools = provides?.aiTools ?? []
+  const aiSkills = provides?.aiSkills ?? []
+  if (aiTools.length) {
+    ensure(entry.logic, 'provides.aiTools requires entry.logic')
+    unique(
+      aiTools.map((tool) => tool.name),
+      'aiTools name',
+    )
+    for (const [index, tool] of aiTools.entries()) {
+      ensure(
+        !tool.name.includes('__') && !forbidden.has(tool.name),
+        'Invalid aiTools name "' +
+          tool.name +
+          '" at provides.aiTools[' +
+          index +
+          '].name — double underscores "__" are reserved for Host namespacing',
+      )
+      if (tool.action !== undefined) {
+        ensure(
+          actions.has(tool.action),
+          'Unknown aiTools action "' +
+            tool.action +
+            '" at provides.aiTools[' +
+            index +
+            '].action — declare it in provides.actions',
+        )
+      }
+      if (tool.inputSchema !== undefined) {
+        validateAiToolInputSchema(
+          tool.inputSchema,
+          'provides.aiTools[' + index + '].inputSchema',
+        )
+      }
+    }
+  }
+  if (aiSkills.length) {
+    const knownTools = new Set<string>()
+    for (const tool of aiTools) {
+      knownTools.add(tool.id)
+      knownTools.add(tool.name)
+    }
+    for (const [index, skill] of aiSkills.entries()) {
+      ensure(
+        Boolean(skill.resource) !== Boolean(skill.instructions),
+        'Invalid aiSkill "' +
+          skill.id +
+          '" at provides.aiSkills[' +
+          index +
+          '] — declare either "resource" or "instructions" (not both, and not neither)',
+      )
+      if (skill.instructions !== undefined) {
+        ensure(
+          skill.instructions.trim().length > 0,
+          'aiSkill "' + skill.id + '" instructions cannot be blank',
+        )
+      }
+      for (const toolRef of skill.tools ?? []) {
+        ensure(
+          knownTools.has(toolRef),
+          'Unknown AI tool "' +
+            toolRef +
+            '" referenced at provides.aiSkills[' +
+            index +
+            '].tools — declare it in provides.aiTools',
+        )
+      }
+    }
+  }
+}
+
+const ALLOWED_AI_SCHEMA_KEYS = [
+  'type',
+  'description',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'enum',
+  'default',
+  'minLength',
+  'maxLength',
+  'minimum',
+  'maximum',
+  'minItems',
+  'maxItems',
+]
+const ALLOWED_AI_SCHEMA_TYPES = new Set([
+  'object',
+  'array',
+  'string',
+  'number',
+  'integer',
+  'boolean',
+])
+
+export function validateAiToolInputSchema(
+  schema: unknown,
+  label = 'aiTools.inputSchema',
+): asserts schema is AIToolInputSchema {
+  let propertyCount = 0
+  function visit(node: unknown, path: string, depth: number): void {
+    ensure(depth <= 8, path + ': schema nesting exceeds max depth 8')
+    exactKeys(node, ALLOWED_AI_SCHEMA_KEYS, path)
+    ensure(
+      typeof node.type === 'string' && ALLOWED_AI_SCHEMA_TYPES.has(node.type),
+      path + ': type must be one of object, array, string, number, integer, boolean',
+    )
+    if (node.description !== undefined) {
+      ensure(
+        typeof node.description === 'string' &&
+          node.description.length >= 1 &&
+          node.description.length <= 1024,
+        path + ': description must be a string of 1..1024 characters',
+      )
+    }
+    if (node.enum !== undefined) {
+      ensure(
+        Array.isArray(node.enum) && node.enum.length >= 1 && node.enum.length <= 64,
+        path + ': enum must be an array of 1..64 values',
+      )
+      ensure(
+        node.type !== 'object' && node.type !== 'array',
+        path + ': enum is only supported on primitive schema types',
+      )
+      const encodedEnums = new Set<string>()
+      for (const item of node.enum) {
+        const matchesType =
+          (node.type === 'string' && typeof item === 'string' && item.length <= 256) ||
+          (node.type === 'boolean' && typeof item === 'boolean') ||
+          (node.type === 'number' && typeof item === 'number' && Number.isFinite(item)) ||
+          (node.type === 'integer' && typeof item === 'number' && Number.isSafeInteger(item))
+        ensure(matchesType, path + ': enum item does not match declared type ' + node.type)
+        const key = JSON.stringify(item)
+        ensure(!encodedEnums.has(key), path + ': duplicate enum value ' + key)
+        encodedEnums.add(key)
+      }
+    }
+    if (node.type === 'object') {
+      ensure(
+        node.items === undefined &&
+          node.minItems === undefined &&
+          node.maxItems === undefined &&
+          node.minLength === undefined &&
+          node.maxLength === undefined &&
+          node.minimum === undefined &&
+          node.maximum === undefined,
+        path + ': object schema cannot declare primitive/array bounds',
+      )
+      if (node.additionalProperties !== undefined) {
+        ensure(
+          typeof node.additionalProperties === 'boolean',
+          path + ': additionalProperties must be a boolean',
+        )
+      }
+      const props = node.properties
+      if (props !== undefined) {
+        ensure(plain(props), path + '.properties must be an object')
+        const keys = Object.keys(props)
+        ensure(keys.length <= 64, path + '.properties cannot exceed 64 fields')
+        for (const key of keys) {
+          ensure(
+            !forbidden.has(key) && /^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$/.test(key),
+            path + '.properties: invalid or unsafe property name "' + key + '"',
+          )
+          ensure(++propertyCount <= 128, label + ': total schema properties cannot exceed 128')
+          visit(props[key], path + '.properties.' + key, depth + 1)
+        }
+      }
+      if (node.required !== undefined) {
+        ensure(
+          Array.isArray(node.required) && node.required.length <= 64,
+          path + '.required must be an array of at most 64 property names',
+        )
+        const seenReq = new Set<string>()
+        for (const reqKey of node.required) {
+          ensure(
+            typeof reqKey === 'string' && !seenReq.has(reqKey),
+            path + '.required must contain unique property name strings',
+          )
+          ensure(
+            plain(props) && Object.hasOwn(props, reqKey),
+            path + '.required references undeclared property "' + reqKey + '"',
+          )
+          seenReq.add(reqKey)
+        }
+      }
+    } else {
+      ensure(
+        node.properties === undefined &&
+          node.required === undefined &&
+          node.additionalProperties === undefined,
+        path + ': non-object schema cannot declare properties/required/additionalProperties',
+      )
+      if (node.type === 'array') {
+        ensure(node.items !== undefined, path + ': array schema must declare items')
+        visit(node.items, path + '.items', depth + 1)
+        if (node.minItems !== undefined) {
+          ensure(
+            Number.isSafeInteger(node.minItems) && node.minItems >= 0 && node.minItems <= 1000,
+            path + '.minItems must be an integer in 0..1000',
+          )
+        }
+        if (node.maxItems !== undefined) {
+          ensure(
+            Number.isSafeInteger(node.maxItems) && node.maxItems >= 1 && node.maxItems <= 1000,
+            path + '.maxItems must be an integer in 1..1000',
+          )
+        }
+        if (node.minItems !== undefined && node.maxItems !== undefined) {
+          ensure(node.minItems <= node.maxItems, path + ': minItems cannot exceed maxItems')
+        }
+      } else {
+        ensure(
+          node.items === undefined && node.minItems === undefined && node.maxItems === undefined,
+          path + ': primitive schema cannot declare array keywords',
+        )
+      }
+      if (node.type === 'string') {
+        if (node.minLength !== undefined) {
+          ensure(
+            Number.isSafeInteger(node.minLength) && node.minLength >= 0 && node.minLength <= 65536,
+            path + '.minLength must be an integer in 0..65536',
+          )
+        }
+        if (node.maxLength !== undefined) {
+          ensure(
+            Number.isSafeInteger(node.maxLength) && node.maxLength >= 1 && node.maxLength <= 65536,
+            path + '.maxLength must be an integer in 1..65536',
+          )
+        }
+        if (node.minLength !== undefined && node.maxLength !== undefined) {
+          ensure(node.minLength <= node.maxLength, path + ': minLength cannot exceed maxLength')
+        }
+      } else {
+        ensure(
+          node.minLength === undefined && node.maxLength === undefined,
+          path + ': minLength/maxLength are only valid on string schemas',
+        )
+      }
+      if (node.type === 'number' || node.type === 'integer') {
+        if (node.minimum !== undefined) {
+          ensure(
+            typeof node.minimum === 'number' && Number.isFinite(node.minimum),
+            path + '.minimum must be a finite number',
+          )
+        }
+        if (node.maximum !== undefined) {
+          ensure(
+            typeof node.maximum === 'number' && Number.isFinite(node.maximum),
+            path + '.maximum must be a finite number',
+          )
+        }
+        if (node.minimum !== undefined && node.maximum !== undefined) {
+          ensure(node.minimum <= node.maximum, path + ': minimum cannot exceed maximum')
+        }
+      } else {
+        ensure(
+          node.minimum === undefined && node.maximum === undefined,
+          path + ': minimum/maximum are only valid on number/integer schemas',
+        )
+      }
+    }
+  }
+  visit(schema, label, 0)
+  ensure((schema as Record<string, unknown>).type === 'object', label + ': root schema must have type "object"')
+  canonical(schema)
+  ensure(ajv.validateSchema(schema as JsonObject), label + ': invalid JSON Schema')
 }
 export function digest(input: string | Uint8Array): string {
   return 'sha256:' + createHash('sha256').update(input).digest('hex')
@@ -1287,6 +1628,18 @@ function inspectBody(
     ensure(
       !/@import\b|url\s*\(\s*(?!["']?data:)|expression\s*\(|behavior\s*:/i.test(resource.value),
       'Style contribution cannot load external resources or executable CSS',
+    )
+  }
+  for (const skill of manifest.provides?.aiSkills ?? []) {
+    if (!skill.resource) continue
+    const resource = resources[skill.resource]
+    ensure(
+      resource?.type === 'text' && resource.value.trim().length > 0,
+      'AI skill "' + skill.id + '" requires a non-empty text resource: ' + skill.resource,
+    )
+    ensure(
+      Buffer.byteLength(resource.value, 'utf8') <= LIMITS.aiSkillResource,
+      'AI skill resource "' + skill.resource + '" exceeds 64 KiB limit',
     )
   }
   for (const entry of Object.keys(modules))

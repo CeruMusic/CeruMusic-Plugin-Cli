@@ -306,6 +306,16 @@ export interface PluginContext extends HostServices {
       handler: (input: TInput, operation: OperationContext) => MaybePromise<TResult>,
     ): Disposable
   }
+  /** Register handlers for named AI Agent tools declared in `manifest.provides.aiTools`. */
+  aiTools: {
+    register<
+      TInput extends JsonObject = JsonObject,
+      TResult extends JsonValue | void = JsonValue | void,
+    >(
+      id: string,
+      handler: (input: TInput, operation: OperationContext) => MaybePromise<TResult>,
+    ): Disposable
+  }
   permissions: {
     getGranted(): Promise<PermissionGrant[]>
     requestGroup(request: PermissionGroupRequest): Promise<PermissionGroupResult>

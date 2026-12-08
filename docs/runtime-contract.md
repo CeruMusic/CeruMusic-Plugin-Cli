@@ -2,7 +2,16 @@
 
 ## 数据和运行边界
 
-单个 JS 文件静态导出 manifest，后台 activate 在纯 Node worker 的独立 VM 运行，Web Surface 在 Electron 的隔离浏览器中运行。Core 校验并分发 providers、actions、playlistImporters、lyricConverters。插件负责平台业务和格式转换，应用持有本地数据库、云账号与现有页面。
+单个 JS 文件静态导出 manifest，后台 activate 在纯 Node worker 的独立 VM 运行，Web Surface 在 Electron 的隔离浏览器中运行。Core 校验并分发 providers、actions、aiTools、aiSkills、playlistImporters、lyricConverters。插件负责平台业务和格式转换，应用持有本地数据库、云账号与现有页面。
+
+## AI Agent 具名工具与专属技能契约
+
+v3 插件可在 `manifest.provides.aiTools` 声明具名强类型 AI 工具（`name` 为 `^[a-z][a-z0-9_]{1,63}$` 且不含 `__`），并通过 `ctx.aiTools.register(id, handler)` 注册实现（或设置 `action` 复用已注册的 `provides.actions` 处理器）。`PluginCore` 作为生产执行边界：
+
+1. 在调用插件代码前校验并克隆 JSON 入参（禁止 `__proto__`/`prototype`/`constructor`，按无正则回溯风险的受限 JSON Schema 校验类型、枚举、数值/长度上下界与 `required`，并自动补齐可选字段的 `default` 默认值，入参上限 128 KiB）。
+2. 受 `OperationContext.deadlineAt` 与 `AbortSignal` 双重时限保护，超时或取消立即终止等待，不会因插件工具悬挂阻塞宿主 Agent。
+3. 对返回值执行原型链安全克隆与 512 KiB 体积封顶，`dispose()` 后自动清空注册并拒绝后续调用。
+4. `manifest.provides.aiSkills` 支持引用打包的 `SKILL.md` 文本资源（`<= 64 KiB`，CLI 支持直接填写 `./skills/<slug>/SKILL.md` 自动打包）或内联 `instructions`。`PluginCore.readAiSkills()` 自动剥离 YAML Frontmatter 与控制字符，并把 `tools` 引用映射为规范工具名。
 
 `manifest` 保存标准元数据，`manifest.config` 保存插件自定义字段。安装预览、侧边栏、来源、导入选项和帮助文案读取静态声明。应用进入主界面前加载贡献缓存，页面切换复用缓存；安装、更新、卸载时刷新。自定义页面隐藏后复用其运行状态。
 

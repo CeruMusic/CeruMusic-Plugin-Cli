@@ -600,6 +600,255 @@ function viewOperation(kind) {
     if (kind === "close" || args.length !== 2 || !value || typeof value !== "object" || Array.isArray(value) || new TextEncoder().encode(JSON.stringify(value)).length > 256 * 1024) throw Error("Invalid view payload");
   };
 }
+var UNSAFE_FAVORITE_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
+var LEGACY_PUBLIC_TRACK_PLUGINS = /* @__PURE__ */ new Set(["local.library", "local.linglan-source"]);
+function validateFavoriteTarget(target, manifest) {
+  if (!target || typeof target !== "object" || Array.isArray(target)) {
+    throw Error("Invalid favorite track target: expected an object");
+  }
+  const record2 = target;
+  for (const key2 of Object.keys(record2)) {
+    if (UNSAFE_FAVORITE_KEYS.has(key2)) throw Error("Unsafe favorite track property: " + key2);
+  }
+  const rawRef = record2.ref && typeof record2.ref === "object" && !Array.isArray(record2.ref) ? record2.ref : record2;
+  for (const key2 of Object.keys(rawRef)) {
+    if (UNSAFE_FAVORITE_KEYS.has(key2)) throw Error("Unsafe favorite track ref property: " + key2);
+  }
+  if (rawRef.kind !== void 0 && rawRef.kind !== "track") {
+    throw Error("Favorites only accept track targets");
+  }
+  const providerId = rawRef.providerId ?? rawRef.source;
+  const id = rawRef.id;
+  if (typeof providerId !== "string" || !providerId.trim() || providerId.length > 128 || providerId === "private") {
+    throw Error("Favorite track target requires a valid providerId/source");
+  }
+  if (typeof id !== "string" || !id.trim() || id.length > 512) {
+    throw Error("Favorite track target requires a non-empty string id");
+  }
+  if (rawRef.connectionId !== void 0) {
+    if (typeof rawRef.connectionId !== "string" || !rawRef.connectionId || rawRef.connectionId.length > 128 || rawRef.scope === "provider") {
+      throw Error("Invalid private connectionId on favorite track target");
+    }
+    if (rawRef.pluginId !== manifest.id || !manifest.provides?.providers?.some((provider) => provider.id === providerId)) {
+      throw Error("Private account-bound track targets must belong to the calling plugin");
+    }
+  } else if (rawRef.pluginId !== void 0 && rawRef.scope !== "provider" && rawRef.pluginId !== manifest.id && !LEGACY_PUBLIC_TRACK_PLUGINS.has(String(rawRef.pluginId))) {
+    throw Error("Private plugin track targets must belong to the calling plugin");
+  }
+}
+function validateFavoriteTargetList(list, manifest, maxItems) {
+  if (!Array.isArray(list) || list.length > maxItems) {
+    throw Error(`Expected an array of 0..${maxItems} favorite track targets`);
+  }
+  for (const item of list) validateFavoriteTarget(item, manifest);
+}
+function validateCurrentFavoriteResult(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw Error("Invalid favorites.getCurrent result");
+  }
+  const record2 = value;
+  if (typeof record2.liked !== "boolean") {
+    throw Error("favorites.getCurrent result requires boolean liked");
+  }
+  if (record2.playlistId !== null && typeof record2.playlistId !== "string") {
+    throw Error("favorites.getCurrent result requires string or null playlistId");
+  }
+  if (record2.track !== null) {
+    assertContentPage({ items: [record2.track] });
+  }
+}
+function isPlainRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.prototype.toString.call(value) === "[object Object]";
+}
+function assertNoOwnProtoDeep(value, label, depth = 0) {
+  if (depth > 64) throw Error(`${label}: JSON nesting exceeds maximum depth 64`);
+  if (Array.isArray(value)) {
+    for (const item of value) assertNoOwnProtoDeep(item, label, depth + 1);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const key2 of Object.keys(value)) {
+      if (key2 === "__proto__") throw Error(`${label}: unsafe property key "__proto__"`);
+      assertNoOwnProtoDeep(value[key2], label, depth + 1);
+    }
+  }
+}
+function validateCursorArg(cursor, label) {
+  if (cursor !== void 0 && (typeof cursor !== "string" || cursor.length > 128)) {
+    throw Error(`Invalid ${label} cursor`);
+  }
+}
+function validateQueueStateResult(value) {
+  if (!isPlainRecord(value)) throw Error("Invalid queue state result");
+  assertContentPage({ items: value.items });
+  if (!Number.isSafeInteger(value.currentIndex) || value.currentIndex < -1 || typeof value.revision !== "string" || !value.revision || value.revision.length > 256) {
+    throw Error("Invalid queue state index or revision");
+  }
+}
+function validateFileHandleArg(handle, kind) {
+  if (!isPlainRecord(handle) || handle.kind !== kind || typeof handle.id !== "string" || !handle.id || handle.id.length > 256) {
+    throw Error(`Invalid ${kind} handle`);
+  }
+}
+function validateAiCommonOptions(req, label) {
+  if (Object.keys(req).some((k) => UNSAFE_FAVORITE_KEYS.has(k))) {
+    throw Error(`Invalid ${label}: unsafe property key`);
+  }
+  if (req.system !== void 0 && (typeof req.system !== "string" || req.system.length > 1e4)) {
+    throw Error(`Invalid ${label} system prompt: expected string <= 10000 chars`);
+  }
+  if (req.temperature !== void 0 && (typeof req.temperature !== "number" || !Number.isFinite(req.temperature) || req.temperature < 0 || req.temperature > 2)) {
+    throw Error(`Invalid ${label} temperature: expected number in 0..2`);
+  }
+  if (req.maxOutputChars != null && (!Number.isSafeInteger(req.maxOutputChars) || req.maxOutputChars < 1 || req.maxOutputChars > 5e4)) {
+    throw Error(`Invalid ${label} maxOutputChars: expected integer in 1..50000`);
+  }
+  if (req.maxOutputTokens != null && (!Number.isSafeInteger(req.maxOutputTokens) || req.maxOutputTokens < 1 || req.maxOutputTokens > 16384)) {
+    throw Error(`Invalid ${label} maxOutputTokens: expected integer in 1..16384`);
+  }
+}
+function validateAiSchemaValue(schema, value, path, depth = 0) {
+  if (depth > 8) return;
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+    if (!schema.enum.some((candidate) => Object.is(candidate, value))) {
+      throw Error(`AI JSON output at ${path} did not match enum ${JSON.stringify(schema.enum)}`);
+    }
+  }
+  switch (schema.type) {
+    case "string":
+      if (typeof value !== "string") throw Error(`AI JSON output at ${path}: expected string`);
+      if (typeof schema.minLength === "number" && value.length < schema.minLength) {
+        throw Error(`AI JSON output at ${path}: string shorter than minLength`);
+      }
+      if (typeof schema.maxLength === "number" && value.length > schema.maxLength) {
+        throw Error(`AI JSON output at ${path}: string exceeds maxLength`);
+      }
+      return;
+    case "boolean":
+      if (typeof value !== "boolean") throw Error(`AI JSON output at ${path}: expected boolean`);
+      return;
+    case "number":
+    case "integer":
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw Error(`AI JSON output at ${path}: expected finite number`);
+      }
+      if (schema.type === "integer" && !Number.isInteger(value)) {
+        throw Error(`AI JSON output at ${path}: expected integer`);
+      }
+      if (typeof schema.minimum === "number" && value < schema.minimum) {
+        throw Error(`AI JSON output at ${path}: number < ${schema.minimum}`);
+      }
+      if (typeof schema.maximum === "number" && value > schema.maximum) {
+        throw Error(`AI JSON output at ${path}: number > ${schema.maximum}`);
+      }
+      return;
+    case "array":
+      if (!Array.isArray(value)) throw Error(`AI JSON output at ${path}: expected array`);
+      if (typeof schema.minItems === "number" && value.length < schema.minItems) {
+        throw Error(`AI JSON output at ${path}: array has fewer than ${schema.minItems} items`);
+      }
+      if (typeof schema.maxItems === "number" && value.length > schema.maxItems) {
+        throw Error(`AI JSON output at ${path}: array exceeds ${schema.maxItems} items`);
+      }
+      if (isPlainRecord(schema.items)) {
+        value.forEach(
+          (item, idx) => validateAiSchemaValue(schema.items, item, `${path}[${idx}]`, depth + 1)
+        );
+      }
+      return;
+    case "object": {
+      if (!isPlainRecord(value)) throw Error(`AI JSON output at ${path}: expected object`);
+      const props = isPlainRecord(schema.properties) ? schema.properties : {};
+      const required = Array.isArray(schema.required) ? schema.required : [];
+      for (const reqKey of required) {
+        if (typeof reqKey === "string" && !Object.hasOwn(value, reqKey)) {
+          throw Error(`AI JSON output at ${path}: missing required field "${reqKey}"`);
+        }
+      }
+      if (schema.additionalProperties === false) {
+        for (const key2 of Object.keys(value)) {
+          if (!Object.hasOwn(props, key2)) {
+            throw Error(`AI JSON output at ${path}: unexpected field "${key2}"`);
+          }
+        }
+      }
+      for (const [k, propSchema] of Object.entries(props)) {
+        if (Object.hasOwn(value, k) && isPlainRecord(propSchema)) {
+          validateAiSchemaValue(propSchema, value[k], `${path}.${k}`, depth + 1);
+        }
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+var ALLOWED_AI_STATUS_KEYS = /* @__PURE__ */ new Set([
+  "configured",
+  "enabled",
+  "state",
+  "reason",
+  "provider",
+  "providerLabel",
+  "protocol",
+  "deployment",
+  "billingMode",
+  "requiresApiKey",
+  "hasApiKey",
+  "hasBaseUrl",
+  "model",
+  "capabilities"
+]);
+var ALLOWED_AI_OPEN_COPILOT_KEYS = /* @__PURE__ */ new Set(["opened", "configured", "sent"]);
+var AI_SECRET_TOKEN_PATTERN = /(?:https?:\/\/|wss?:\/\/|\bsk-[A-Za-z0-9_-]{6,}|\bAIza[0-9A-Za-z_-]{10,}|\bgsk_[A-Za-z0-9_-]{8,}|\bxai-[A-Za-z0-9_-]{8,}|\brk-[A-Za-z0-9_-]{6,}|\bBearer\s+\S+|[?&](?:key|api_key|apikey|token|secret)=)/i;
+function containsLikelyAiSecret(text3) {
+  return AI_SECRET_TOKEN_PATTERN.test(text3);
+}
+function validateAiOptionEntry(item, label) {
+  if (typeof item === "string") {
+    if (!item.trim() || item.length > 200) throw Error(`Invalid ${label} option string`);
+    return;
+  }
+  if (!isPlainRecord(item) || Object.keys(item).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || typeof item.label !== "string" || !item.label.trim() || item.label.length > 200 || typeof item.value !== "string" || !item.value.trim() || item.value.length > 200 || item.description !== void 0 && (typeof item.description !== "string" || item.description.length > 400)) {
+    throw Error(`Invalid ${label} option object`);
+  }
+}
+function validateStorageCall(mode, data, manifest) {
+  if (!isPlainRecord(data) || Object.keys(data).some(
+    (k) => UNSAFE_FAVORITE_KEYS.has(k) || !["key", ...mode === "set" ? ["value"] : []].includes(k)
+  )) {
+    throw Error("Invalid storage request payload");
+  }
+  const selector = typeof data.key === "string" ? { key: data.key } : data.key;
+  if (!isPlainRecord(selector) || Object.keys(selector).some(
+    (k) => UNSAFE_FAVORITE_KEYS.has(k) || !["key", "pluginId", "readableBy"].includes(k)
+  )) {
+    throw Error("Invalid storage key selector");
+  }
+  if (typeof selector.key !== "string" || !selector.key || selector.key.length > 256 || UNSAFE_FAVORITE_KEYS.has(selector.key)) {
+    throw Error("Invalid storage key");
+  }
+  if (selector.pluginId !== void 0 && (typeof selector.pluginId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(selector.pluginId))) {
+    throw Error("Invalid storage pluginId");
+  }
+  if (mode !== "get" && selector.pluginId !== void 0 && selector.pluginId !== manifest.id) {
+    throw Error("Cannot mutate another plugin storage namespace");
+  }
+  if (mode !== "set" && Object.hasOwn(selector, "readableBy")) {
+    throw Error("readableBy is only allowed on storage.set");
+  }
+  if (mode === "set") {
+    if (data.value === void 0) {
+      throw Error("Storage value must be JSON-compatible (use null instead of undefined)");
+    }
+    assertNoOwnProtoDeep(data.value, "storage.set");
+    const bytes = new TextEncoder().encode(JSON.stringify(data.value)).byteLength;
+    if (bytes > 10 * 1024 * 1024) {
+      throw Error("Single storage value exceeds 10 MiB limit");
+    }
+  }
+}
 var CONTRACT = {
   "entries.selection": { permission: null, positional: true, validate: ({ args }) => {
     if (args.length) throw Error("entries.selection takes no arguments");
@@ -650,60 +899,581 @@ var CONTRACT = {
   "services.app.openSettings": { permission: null },
   "services.app.openExternal": { permission: "external.open", keyIndex: 1, validate: externalUrl },
   "services.player.getState": { permission: "player.read", keyIndex: 0 },
-  "services.player.play": { permission: "player.control", keyIndex: 1 },
+  "services.player.play": {
+    permission: "player.control",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => {
+      if (args[0] !== void 0 && args[0] !== null) validateFavoriteTarget(args[0], manifest);
+    }
+  },
   "services.player.pause": { permission: "player.control", keyIndex: 0 },
   "services.player.next": { permission: "player.control", keyIndex: 0 },
   "services.player.previous": { permission: "player.control", keyIndex: 0 },
-  "services.player.seek": { permission: "player.control", keyIndex: 1 },
-  "services.player.setVolume": { permission: "player.control", keyIndex: 1 },
-  "services.player.setMode": { permission: "player.control", keyIndex: 1 },
-  "services.queue.get": { permission: "player.read", keyIndex: 0 },
-  "services.queue.append": { permission: "player.control", keyIndex: 1 },
-  "services.queue.replace": { permission: "player.control", keyIndex: 1 },
-  "services.queue.remove": { permission: "player.control", keyIndex: 1 },
-  "services.queue.reorder": { permission: "player.control", keyIndex: 2 },
-  "services.favorites.contains": { permission: "library.read", keyIndex: 1 },
-  "services.favorites.add": { permission: "library.write", keyIndex: 1 },
-  "services.favorites.remove": { permission: "library.write", keyIndex: 1 },
-  "services.history.list": { permission: "player.read", keyIndex: 1 },
+  "services.player.seek": {
+    permission: "player.control",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "number" || !Number.isFinite(args[0]) || args[0] < 0) {
+        throw Error("Invalid player.seek positionMs: expected non-negative finite number");
+      }
+    }
+  },
+  "services.player.setVolume": {
+    permission: "player.control",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "number" || !Number.isFinite(args[0]) || args[0] < 0 || args[0] > 1) {
+        throw Error("Invalid player.setVolume: expected finite number between 0 and 1");
+      }
+    }
+  },
+  "services.player.setMode": {
+    permission: "player.control",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      const mode = args[0];
+      if (!isPlainRecord(mode) || Object.keys(mode).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || mode.repeat !== void 0 && !["off", "one", "all"].includes(mode.repeat) || mode.shuffle !== void 0 && typeof mode.shuffle !== "boolean" || mode.muted !== void 0 && typeof mode.muted !== "boolean") {
+        throw Error("Invalid player.setMode options");
+      }
+    }
+  },
+  "services.queue.get": {
+    permission: "player.read",
+    keyIndex: 0,
+    validateResult: validateQueueStateResult
+  },
+  "services.queue.append": {
+    permission: "player.control",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => {
+      if (!Array.isArray(args[0]) || args[0].length > 1e3) {
+        throw Error("Expected 0..1000 tracks for queue.append");
+      }
+      assertContentPage({ items: args[0] });
+      for (const item of args[0]) {
+        if (item?.ref?.kind !== "track") throw Error("Playback queue only accepts tracks");
+        validateFavoriteTarget(item, manifest);
+      }
+    },
+    validateResult: validateQueueStateResult
+  },
+  "services.queue.replace": {
+    permission: "player.control",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => {
+      if (!Array.isArray(args[0]) || args[0].length > 1e3) {
+        throw Error("Expected 0..1000 tracks for queue.replace");
+      }
+      assertContentPage({ items: args[0] });
+      for (const item of args[0]) {
+        if (item?.ref?.kind !== "track") throw Error("Playback queue only accepts tracks");
+        validateFavoriteTarget(item, manifest);
+      }
+    },
+    validateResult: validateQueueStateResult
+  },
+  "services.queue.remove": {
+    permission: "player.control",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => validateFavoriteTargetList(args[0], manifest, 1e3),
+    validateResult: validateQueueStateResult
+  },
+  "services.queue.reorder": {
+    permission: "player.control",
+    keyIndex: 2,
+    validate: ({ args }, manifest) => {
+      validateFavoriteTargetList(args[0], manifest, 1e3);
+      if (typeof args[1] !== "string" || !args[1] || args[1].length > 256) {
+        throw Error("Invalid queue.reorder revision");
+      }
+    },
+    validateResult: validateQueueStateResult
+  },
+  "services.queue.clear": {
+    permission: "player.control",
+    keyIndex: 0,
+    validateResult: validateQueueStateResult
+  },
+  "services.favorites.contains": {
+    permission: "library.read",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => validateFavoriteTargetList(args[0], manifest, 500),
+    validateResult: (value, { args }) => {
+      if (!Array.isArray(value) || !Array.isArray(args?.[0]) || value.length !== args[0].length || value.some((item) => typeof item !== "boolean")) {
+        throw Error("Invalid favorites.contains result");
+      }
+    }
+  },
+  "services.favorites.isLiked": {
+    permission: "library.read",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => validateFavoriteTarget(args[0], manifest),
+    validateResult: (value) => {
+      if (typeof value !== "boolean") throw Error("Invalid favorites.isLiked result");
+    }
+  },
+  "services.favorites.getCurrent": {
+    permission: "library.read",
+    keyIndex: 0,
+    validateResult: validateCurrentFavoriteResult
+  },
+  "services.favorites.list": {
+    permission: "library.read",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (args[0] !== void 0 && (typeof args[0] !== "string" || args[0].length > 128)) {
+        throw Error("Invalid favorites.list cursor");
+      }
+    },
+    validateResult: assertContentPage
+  },
+  "services.favorites.add": {
+    permission: "library.write",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => validateFavoriteTargetList(args[0], manifest, 200)
+  },
+  "services.favorites.remove": {
+    permission: "library.write",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => validateFavoriteTargetList(args[0], manifest, 200)
+  },
+  "services.favorites.toggle": {
+    permission: "library.write",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => {
+      if (args[0] !== void 0 && args[0] !== null) validateFavoriteTarget(args[0], manifest);
+    },
+    validateResult: (value) => {
+      if (typeof value !== "boolean") throw Error("Invalid favorites.toggle result");
+    }
+  },
+  "services.history.list": {
+    permission: "player.read",
+    keyIndex: 1,
+    validate: ({ args }) => validateCursorArg(args[0], "history.list"),
+    validateResult: assertContentPage
+  },
   "services.downloads.list": { permission: "downloads.manage", keyIndex: 0 },
-  "services.downloads.create": { permission: "downloads.create", keyIndex: 1 },
-  "services.downloads.pause": { permission: "downloads.manage", keyIndex: 1 },
-  "services.downloads.resume": { permission: "downloads.manage", keyIndex: 1 },
-  "services.downloads.cancel": { permission: "downloads.manage", keyIndex: 1 },
-  "services.downloads.retry": { permission: "downloads.manage", keyIndex: 1 },
-  "services.downloads.reveal": { permission: "downloads.manage", keyIndex: 1 },
+  "services.downloads.create": {
+    permission: "downloads.create",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || Object.keys(req).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || !Array.isArray(req.tracks) || req.tracks.length < 1 || req.tracks.length > 100) {
+        throw Error("Invalid downloads.create request: expected 1..100 tracks");
+      }
+      for (const track4 of req.tracks) validateFavoriteTarget(track4, manifest);
+      if (req.quality !== void 0 && (typeof req.quality !== "string" || !/^[\w.-]{0,64}$/.test(req.quality))) {
+        throw Error("Invalid downloads.create quality");
+      }
+      if (req.directory !== void 0) validateFileHandleArg(req.directory, "directory");
+    }
+  },
+  "services.downloads.pause": {
+    permission: "downloads.manage",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (!Array.isArray(args[0]) || args[0].length < 1 || args[0].length > 100 || !args[0].every((id) => typeof id === "string" && id.length > 0 && id.length <= 256)) {
+        throw Error("Invalid download task ID list");
+      }
+    }
+  },
+  "services.downloads.resume": {
+    permission: "downloads.manage",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (!Array.isArray(args[0]) || args[0].length < 1 || args[0].length > 100 || !args[0].every((id) => typeof id === "string" && id.length > 0 && id.length <= 256)) {
+        throw Error("Invalid download task ID list");
+      }
+    }
+  },
+  "services.downloads.cancel": {
+    permission: "downloads.manage",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (!Array.isArray(args[0]) || args[0].length < 1 || args[0].length > 100 || !args[0].every((id) => typeof id === "string" && id.length > 0 && id.length <= 256)) {
+        throw Error("Invalid download task ID list");
+      }
+    }
+  },
+  "services.downloads.retry": {
+    permission: "downloads.manage",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (!Array.isArray(args[0]) || args[0].length < 1 || args[0].length > 100 || !args[0].every((id) => typeof id === "string" && id.length > 0 && id.length <= 256)) {
+        throw Error("Invalid download task ID list");
+      }
+    }
+  },
+  "services.downloads.reveal": {
+    permission: "downloads.manage",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "string" || !args[0] || args[0].length > 256) {
+        throw Error("Invalid download task ID");
+      }
+    }
+  },
   "services.files.pick": { permission: null },
   "services.files.pickDirectory": { permission: null },
-  "services.files.readText": { permission: "files.read", keyIndex: 1 },
-  "services.files.readBase64": { permission: "files.read", keyIndex: 1 },
-  "services.files.saveText": { permission: null },
-  "services.files.writeText": { permission: "files.write", keyIndex: 2 },
+  "services.files.readText": {
+    permission: "files.read",
+    keyIndex: 1,
+    validate: ({ args }) => validateFileHandleArg(args[0], "file")
+  },
+  "services.files.readBase64": {
+    permission: "files.read",
+    keyIndex: 1,
+    validate: ({ args }) => validateFileHandleArg(args[0], "file")
+  },
+  "services.files.saveText": {
+    permission: null,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || req.suggestedName !== void 0 && (typeof req.suggestedName !== "string" || req.suggestedName.length > 255) || typeof req.text !== "string" || new TextEncoder().encode(req.text).byteLength > 16 * 1024 * 1024) {
+        throw Error("Invalid files.saveText request");
+      }
+    }
+  },
+  "services.files.writeText": {
+    permission: "files.write",
+    keyIndex: 2,
+    validate: ({ args }) => {
+      validateFileHandleArg(args[0], "file");
+      if (typeof args[1] !== "string" || new TextEncoder().encode(args[1]).byteLength > 16 * 1024 * 1024) {
+        throw Error("Invalid files.writeText content");
+      }
+    }
+  },
   "services.clipboard.readText": { permission: "clipboard.read", keyIndex: 0 },
-  "services.clipboard.writeText": { permission: "clipboard.write", keyIndex: 1 },
-  "services.localMusic.list": { permission: "localMusic.read", keyIndex: 1 },
-  "services.localMusic.scan": { permission: "localMusic.read", keyIndex: 1 },
-  "services.localMusic.getTags": { permission: "localMusic.read", keyIndex: 1 },
-  "services.localMusic.writeTags": { permission: "localMusic.write", keyIndex: 2 },
-  "services.settings.get": { permission: "settings.read", keyIndex: 1 },
-  "services.settings.update": { permission: "settings.write", keyIndex: 1 },
-  "services.window.control": { permission: "window.control", keyIndex: 1 },
-  "services.hotkeys.register": { permission: "hotkeys.register", keyIndex: 1 },
+  "services.clipboard.writeText": {
+    permission: "clipboard.write",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "string" || new TextEncoder().encode(args[0]).byteLength > 1024 * 1024) {
+        throw Error("Invalid clipboard.writeText: expected string <= 1 MiB");
+      }
+    }
+  },
+  "services.localMusic.list": {
+    permission: "localMusic.read",
+    keyIndex: 1,
+    validate: ({ args }) => validateCursorArg(args[0], "localMusic.list"),
+    validateResult: assertContentPage
+  },
+  "services.localMusic.scan": {
+    permission: "localMusic.read",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (!Array.isArray(args[0]) || args[0].length < 1 || args[0].length > 32) {
+        throw Error("Invalid localMusic.scan directories: expected 1..32 directory handles");
+      }
+      for (const dir of args[0]) validateFileHandleArg(dir, "directory");
+    }
+  },
+  "services.localMusic.getTags": {
+    permission: "localMusic.read",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => validateFavoriteTarget(args[0], manifest)
+  },
+  "services.localMusic.writeTags": {
+    permission: "localMusic.write",
+    keyIndex: 2,
+    validate: ({ args }, manifest) => {
+      validateFavoriteTarget(args[0], manifest);
+      if (!isPlainRecord(args[1]) || Object.keys(args[1]).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || args[1].title !== void 0 && (typeof args[1].title !== "string" || args[1].title.length > 512) || args[1].album !== void 0 && (typeof args[1].album !== "string" || args[1].album.length > 512) || args[1].artists !== void 0 && (!Array.isArray(args[1].artists) || args[1].artists.length > 32 || !args[1].artists.every((a) => typeof a === "string" && a.length <= 256))) {
+        throw Error("Invalid localMusic.writeTags payload");
+      }
+    }
+  },
+  "services.settings.get": {
+    permission: "settings.read",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (!Array.isArray(args[0]) || args[0].length > 50 || !args[0].every(
+        (k) => typeof k === "string" && k.length > 0 && k.length <= 128 && !UNSAFE_FAVORITE_KEYS.has(k)
+      )) {
+        throw Error("Invalid settings.get keys");
+      }
+    }
+  },
+  "services.settings.update": {
+    permission: "settings.write",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (!isPlainRecord(args[0]) || Object.keys(args[0]).some((k) => UNSAFE_FAVORITE_KEYS.has(k))) {
+        throw Error("Invalid settings.update payload");
+      }
+      assertNoOwnProtoDeep(args[0], "settings.update");
+      if (new TextEncoder().encode(JSON.stringify(args[0])).byteLength > 32768) {
+        throw Error("settings.update payload exceeds 32 KiB");
+      }
+    }
+  },
+  "services.window.control": {
+    permission: "window.control",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (!["show", "minimize", "maximize", "restore", "mini-player"].includes(args[0])) {
+        throw Error("Invalid window.control action");
+      }
+    }
+  },
+  "services.hotkeys.register": {
+    permission: "hotkeys.register",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || typeof req.id !== "string" || !/^[A-Za-z0-9._-]{1,80}$/.test(req.id) || typeof req.accelerator !== "string" || !req.accelerator.trim() || req.accelerator.length > 128 || typeof req.commandId !== "string" || !manifest.provides?.actions?.some((action) => action.id === req.commandId)) {
+        throw Error("Invalid hotkeys.register declaration");
+      }
+    }
+  },
   "services.hotkeys.unregister": { permission: null, internal: true },
   "services.sharing.create": { permission: "sharing.publish", keyIndex: 1 },
-  "services.sharing.revoke": { permission: "sharing.revoke", keyIndex: 1 },
+  "services.sharing.revoke": {
+    permission: "sharing.revoke",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "string" || !args[0] || args[0].length > 512) {
+        throw Error("Invalid sharing.revoke id");
+      }
+    }
+  },
   "services.sharing.resolve": { permission: null },
   "services.rooms.getState": { permission: "rooms.read", keyIndex: 0 },
-  "services.rooms.join": { permission: "rooms.control", keyIndex: 1 },
+  "services.rooms.join": {
+    permission: "rooms.control",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "string" || !args[0].trim() || args[0].length > 128) {
+        throw Error("Invalid rooms.join inviteCode");
+      }
+    }
+  },
   "services.rooms.leave": { permission: "rooms.control", keyIndex: 0 },
-  "services.rooms.requestTrack": { permission: "rooms.control", keyIndex: 1 },
+  "services.rooms.requestTrack": {
+    permission: "rooms.control",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => validateFavoriteTarget(args[0], manifest)
+  },
   "services.devices.list": { permission: "devices.control", keyIndex: 0 },
   "services.devices.refreshDlna": { permission: "devices.control", keyIndex: 0 },
-  "services.devices.disconnectDlna": { permission: "devices.control", keyIndex: 1 },
-  "services.devices.select": { permission: "devices.control", keyIndex: 1 },
-  "services.ai.generate": { permission: "ai.use", keyIndex: 1 },
-  "services.tasks.schedule": { permission: "background.run", keyIndex: 1 },
-  "services.tasks.cancel": { permission: "background.run", keyIndex: 1 },
+  "services.devices.disconnectDlna": {
+    permission: "devices.control",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "string" || !args[0].trim() || args[0].length > 512) {
+        throw Error("Invalid DLNA device ID");
+      }
+    }
+  },
+  "services.devices.select": {
+    permission: "devices.control",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "string" || !args[0].trim() || args[0].length > 512) {
+        throw Error("Invalid audio device ID");
+      }
+    }
+  },
+  "services.ai.getStatus": {
+    permission: null,
+    validateResult: (value) => {
+      if (!isPlainRecord(value) || Object.keys(value).some((key2) => !ALLOWED_AI_STATUS_KEYS.has(key2)) || typeof value.configured !== "boolean" || typeof value.enabled !== "boolean" || !["ready", "disabled", "missing_api_key", "missing_base_url", "missing_model"].includes(
+        value.state
+      ) || value.reason !== void 0 && (typeof value.reason !== "string" || containsLikelyAiSecret(value.reason)) || typeof value.provider !== "string" || containsLikelyAiSecret(value.provider) || typeof value.providerLabel !== "string" || containsLikelyAiSecret(value.providerLabel) || !["deepseek", "openai", "anthropic", "google", "openai-compatible"].includes(
+        value.protocol
+      ) || !["cloud", "local", "custom"].includes(value.deployment) || !["metered_api", "free_local", "custom_endpoint"].includes(value.billingMode) || typeof value.requiresApiKey !== "boolean" || typeof value.hasApiKey !== "boolean" || typeof value.hasBaseUrl !== "boolean" || typeof value.model !== "string" || containsLikelyAiSecret(value.model) || !isPlainRecord(value.capabilities) || Object.keys(value.capabilities).some(
+        (k) => !["streaming", "jsonOutput", "multiTurn", "copilot"].includes(k)
+      ) || typeof value.capabilities.streaming !== "boolean" || typeof value.capabilities.jsonOutput !== "boolean" || typeof value.capabilities.multiTurn !== "boolean" || typeof value.capabilities.copilot !== "boolean") {
+        throw Error("Invalid ai.getStatus result");
+      }
+    }
+  },
+  "services.ai.generate": {
+    permission: "ai.use",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || typeof req.prompt !== "string" || !req.prompt.trim() || req.prompt.length > 2e4) {
+        throw Error("Invalid ai.generate request");
+      }
+      validateAiCommonOptions(req, "ai.generate");
+    },
+    validateResult: (value) => {
+      if (!isPlainRecord(value) || Object.keys(value).some((k) => k !== "text" && k !== "model") || typeof value.text !== "string" || value.model !== void 0 && (typeof value.model !== "string" || containsLikelyAiSecret(value.model))) {
+        throw Error("Invalid ai.generate result");
+      }
+    }
+  },
+  "services.ai.chat": {
+    permission: "ai.use",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || !Array.isArray(req.messages) || req.messages.length < 1 || req.messages.length > 64) {
+        throw Error("Invalid ai.chat request: expected 1..64 messages");
+      }
+      validateAiCommonOptions(req, "ai.chat");
+      let totalChars = 0;
+      for (const msg of req.messages) {
+        if (!isPlainRecord(msg) || Object.keys(msg).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || !["user", "assistant"].includes(msg.role) || typeof msg.content !== "string" || !msg.content.trim() || msg.content.length > 2e4) {
+          throw Error("Invalid ai.chat message entry");
+        }
+        totalChars += msg.content.length;
+      }
+      if (totalChars > 6e4) {
+        throw Error("ai.chat total message content exceeds 60000 characters");
+      }
+    },
+    validateResult: (value) => {
+      if (!isPlainRecord(value) || Object.keys(value).some((k) => k !== "text" && k !== "model") || typeof value.text !== "string" || typeof value.model !== "string" || containsLikelyAiSecret(value.model)) {
+        throw Error("Invalid ai.chat result");
+      }
+    }
+  },
+  "services.ai.generateJson": {
+    permission: "ai.use",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || typeof req.prompt !== "string" || !req.prompt.trim() || req.prompt.length > 2e4) {
+        throw Error("Invalid ai.generateJson request");
+      }
+      validateAiCommonOptions(req, "ai.generateJson");
+      if (req.schema !== void 0) {
+        if (!isPlainRecord(req.schema)) throw Error("Invalid ai.generateJson schema");
+        assertNoOwnProtoDeep(req.schema, "ai.generateJson.schema");
+        if (new TextEncoder().encode(JSON.stringify(req.schema)).byteLength > 32768) {
+          throw Error("ai.generateJson schema exceeds 32 KiB");
+        }
+      }
+    },
+    validateResult: (value, { args }) => {
+      if (!isPlainRecord(value) || Object.keys(value).some((k) => k !== "data" && k !== "rawText" && k !== "model") || value.data === void 0 || typeof value.rawText !== "string" || typeof value.model !== "string" || containsLikelyAiSecret(value.model)) {
+        throw Error("Invalid ai.generateJson result");
+      }
+      assertNoOwnProtoDeep(value.data, "ai.generateJson.result");
+      if (new TextEncoder().encode(JSON.stringify(value.data)).byteLength > 512 * 1024) {
+        throw Error("ai.generateJson output exceeds 512 KiB");
+      }
+      const schema = args?.[0]?.schema;
+      if (isPlainRecord(schema)) {
+        validateAiSchemaValue(schema, value.data, "data");
+      }
+    }
+  },
+  "services.ai.promptInput": {
+    permission: null,
+    timeoutMs: 3e5,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || Object.keys(req).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || req.title !== void 0 && (typeof req.title !== "string" || req.title.length > 120) || req.description !== void 0 && (typeof req.description !== "string" || req.description.length > 500) || req.placeholder !== void 0 && (typeof req.placeholder !== "string" || req.placeholder.length > 240) || req.initialValue !== void 0 && (typeof req.initialValue !== "string" || req.initialValue.length > 2e4) || req.submitText !== void 0 && (typeof req.submitText !== "string" || req.submitText.length > 40) || req.suggestions !== void 0 && (!Array.isArray(req.suggestions) || req.suggestions.length > 8 || !req.suggestions.every(
+        (s) => typeof s === "string" && s.trim().length > 0 && s.length <= 200
+      ))) {
+        throw Error("Invalid ai.promptInput request");
+      }
+    },
+    validateResult: (value) => {
+      if (!isPlainRecord(value) || typeof value.submitted !== "boolean" || typeof value.prompt !== "string") {
+        throw Error("Invalid ai.promptInput result");
+      }
+    }
+  },
+  "services.ai.askQuestions": {
+    permission: null,
+    timeoutMs: 3e5,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || Object.keys(req).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || req.title !== void 0 && (typeof req.title !== "string" || req.title.length > 120) || req.description !== void 0 && (typeof req.description !== "string" || req.description.length > 500) || req.submitText !== void 0 && (typeof req.submitText !== "string" || req.submitText.length > 40) || req.allowSkip !== void 0 && typeof req.allowSkip !== "boolean" || !Array.isArray(req.questions) || req.questions.length < 1 || req.questions.length > 6) {
+        throw Error("Invalid ai.askQuestions request: expected 1..6 questions");
+      }
+      const seenIds = /* @__PURE__ */ new Set();
+      for (const q of req.questions) {
+        if (!isPlainRecord(q) || Object.keys(q).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || typeof q.id !== "string" || !q.id.trim() || q.id.length > 64 || UNSAFE_FAVORITE_KEYS.has(q.id) || seenIds.has(q.id) || typeof q.question !== "string" || !q.question.trim() || q.question.length > 300 || !Array.isArray(q.options) || q.options.length < 1 || q.options.length > 12 || q.multiple !== void 0 && typeof q.multiple !== "boolean" || q.allowCustom !== void 0 && typeof q.allowCustom !== "boolean" || q.placeholder !== void 0 && (typeof q.placeholder !== "string" || q.placeholder.length > 200)) {
+          throw Error("Invalid ai.askQuestions question item");
+        }
+        seenIds.add(q.id);
+        for (const opt of q.options) validateAiOptionEntry(opt, "ai.askQuestions");
+      }
+    },
+    validateResult: (value) => {
+      if (!isPlainRecord(value) || !["submit", "skip", "cancelled"].includes(value.action) || !isPlainRecord(value.answers)) {
+        throw Error("Invalid ai.askQuestions result");
+      }
+      assertNoOwnProtoDeep(value.answers, "ai.askQuestions.answers");
+    }
+  },
+  "services.ai.pickOption": {
+    permission: null,
+    timeoutMs: 3e5,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || Object.keys(req).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || typeof req.title !== "string" || !req.title.trim() || req.title.length > 120 || req.description !== void 0 && (typeof req.description !== "string" || req.description.length > 500) || !Array.isArray(req.options) || req.options.length < 2 || req.options.length > 12) {
+        throw Error("Invalid ai.pickOption request: expected title and 2..12 options");
+      }
+      for (const opt of req.options) validateAiOptionEntry(opt, "ai.pickOption");
+    },
+    validateResult: (value) => {
+      if (!isPlainRecord(value) || typeof value.selected !== "boolean" || value.value !== null && typeof value.value !== "string") {
+        throw Error("Invalid ai.pickOption result");
+      }
+    }
+  },
+  "services.ai.openCopilot": {
+    permission: "ai.use",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (req === void 0 || req === null) return;
+      if (!isPlainRecord(req) || Object.keys(req).some((k) => UNSAFE_FAVORITE_KEYS.has(k)) || req.prompt !== void 0 && (typeof req.prompt !== "string" || req.prompt.length > 2e4) || req.autoSend !== void 0 && typeof req.autoSend !== "boolean" || req.newSession !== void 0 && typeof req.newSession !== "boolean" || req.sessionTitle !== void 0 && (typeof req.sessionTitle !== "string" || req.sessionTitle.length > 120) || req.tab !== void 0 && !["chat", "skills", "tools", "settings"].includes(req.tab) || req.studio !== void 0 && typeof req.studio !== "boolean") {
+        throw Error("Invalid ai.openCopilot options");
+      }
+    },
+    validateResult: (value) => {
+      if (!isPlainRecord(value) || Object.keys(value).some((k) => !ALLOWED_AI_OPEN_COPILOT_KEYS.has(k)) || typeof value.opened !== "boolean" || typeof value.configured !== "boolean" || typeof value.sent !== "boolean") {
+        throw Error("Invalid ai.openCopilot result");
+      }
+    }
+  },
+  "services.ai.openSettings": { permission: null },
+  "services.ai.askDialog": {
+    permission: "ai.use",
+    keyIndex: 1,
+    timeoutMs: 3e5,
+    validate: ({ args }) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || typeof req.prompt !== "string" || !req.prompt.trim() || req.prompt.length > 2e4 || req.title !== void 0 && (typeof req.title !== "string" || req.title.length > 120) || req.description !== void 0 && (typeof req.description !== "string" || req.description.length > 500) || req.confirmText !== void 0 && (typeof req.confirmText !== "string" || req.confirmText.length > 40) || req.editable !== void 0 && typeof req.editable !== "boolean") {
+        throw Error("Invalid ai.askDialog request");
+      }
+      validateAiCommonOptions(req, "ai.askDialog");
+    },
+    validateResult: (value) => {
+      if (!isPlainRecord(value) || Object.keys(value).some((k) => k !== "accepted" && k !== "text" && k !== "model") || typeof value.accepted !== "boolean" || typeof value.text !== "string" || typeof value.model !== "string" || containsLikelyAiSecret(value.model)) {
+        throw Error("Invalid ai.askDialog result");
+      }
+    }
+  },
+  "services.tasks.schedule": {
+    permission: "background.run",
+    keyIndex: 1,
+    validate: ({ args }, manifest) => {
+      const req = args[0];
+      if (!isPlainRecord(req) || typeof req.id !== "string" || !/^[A-Za-z0-9._-]{1,80}$/.test(req.id) || !Number.isSafeInteger(req.intervalMs) || req.intervalMs < 6e4 || req.intervalMs > 864e5 || typeof req.commandId !== "string" || !manifest.provides?.actions?.some((action) => action.id === req.commandId)) {
+        throw Error("Invalid tasks.schedule declaration");
+      }
+    }
+  },
+  "services.tasks.cancel": {
+    permission: "background.run",
+    keyIndex: 1,
+    validate: ({ args }) => {
+      if (typeof args[0] !== "string" || !/^[A-Za-z0-9._-]{1,80}$/.test(args[0])) {
+        throw Error("Invalid tasks.cancel task ID");
+      }
+    }
+  },
   "library.playlists.list": { permission: "library.read" },
   "library.playlists.getTracks": { permission: "library.read", validateResult: assertContentPage },
   "library.playlists.import": {
@@ -731,9 +1501,18 @@ var CONTRACT = {
   "sockets.connect": { permission: "network.socket", internal: true },
   "sockets.send": { permission: null, internal: true },
   "sockets.disconnect": { permission: null, internal: true },
-  "storage.get": { permission: null },
-  "storage.set": { permission: null },
-  "storage.delete": { permission: null },
+  "storage.get": {
+    permission: null,
+    validate: (data, manifest) => validateStorageCall("get", data, manifest)
+  },
+  "storage.set": {
+    permission: null,
+    validate: (data, manifest) => validateStorageCall("set", data, manifest)
+  },
+  "storage.delete": {
+    permission: null,
+    validate: (data, manifest) => validateStorageCall("delete", data, manifest)
+  },
   "guests.list": { permission: null },
   "guests.import": { permission: "guests.manage" },
   "guests.select": { permission: "guests.manage" },
@@ -774,6 +1553,11 @@ var CONTRACT = {
   "plugins.invoke": { permission: "services.consume", internal: true, implicitKey: true, timeoutMs: 3e4 },
   "plugins.registerService": { permission: null, internal: true },
   "hooks.register": { permission: null, internal: true },
+  "hooks.invalidate": {
+    permission: null,
+    internal: true,
+    dedupe: (data) => String(data?.name ?? "*")
+  },
   "events.register": { permission: null, internal: true },
   "hooks.resolveNext": { permission: "player.intercept", internal: true, implicitKey: true },
   "hooks.next": { permission: "player.intercept", internal: true, implicitKey: true },

@@ -191,6 +191,29 @@ test('new component scaffolds include compatibility command and bundled referenc
   }
 })
 
+test('ceruMusic desktop version constraints are validated against host appVersion', () =>
+  fixture(async ({ root, config, save, profile }) => {
+    await writeFile(profile, JSON.stringify({ ...host, hostApi: '3.1.0', appVersion: '2.7.0' }))
+    config.manifest.engines = { hostApi: '^3.1.0', logicRuntime: 'ceru-js@1', ceruMusic: '>=2.7.0' }
+    await save()
+    assert.equal((await checkCompatibility(root, profile)).compatible, true)
+
+    config.manifest.engines.ceruMusic = '>=2.8.0'
+    await save()
+    const mismatch = await checkCompatibility(root, profile)
+    assert.equal(mismatch.compatible, false)
+    assert.match(
+      mismatch.issues.find((issue) => issue.code === 'version-mismatch').message,
+      /ceruMusic: host 2\.7\.0 does not satisfy >=2\.8\.0/,
+    )
+
+    config.manifest.engines.ceruMusic = 'not-a-semver'
+    await save()
+    const badRange = await checkCompatibility(root, profile)
+    assert.equal(badRange.compatible, false)
+    assert.equal(badRange.issues.find((issue) => issue.code === 'invalid-range').level, 'error')
+  }))
+
 test('page and skin scaffolds accept the desktop Vue version as well as the toolkit reference', async () => {
   const root = await mkdtemp(join(tmpdir(), 'ceru-desktop-compat-'))
   try {

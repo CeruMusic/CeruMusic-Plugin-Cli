@@ -44,7 +44,7 @@ v3 项目在 `ceru.plugin.json` 的 `manifest` 中声明协议。下例是可运
 | `config`, `dataSchemas` | 私有默认配置，以及配置和状态数据的版本。公开描述不导出 `config`；同 ID 原位升级不自动擦除已保存的数据。 |
 | `entry.logic`, `entry.share` | `module` 必须对应交付文件中的模块。分享模块只能取得 `configKeys` 明确列出的配置；可用 `guestAdapterId` 和 `guestGlobals` 描述子音源绑定。 |
 | `entry.views` | 每个视图有 `id`、`kind`、`module`；可指定标题、抽屉/模态框展示参数和打开/关闭动作。基础宿主支持 `native` 与 `web`。`schema` 是 v2 专属。 |
-| `provides` | `providers` 声明音源和协议；`importers` 声明歌单导入器；`lyricConverters` 声明歌词格式；`actions` 使用实际注册的动作 ID；`guestAdapters` 声明可管理的子插件格式。 |
+| `provides` | `providers` 声明音源和协议；`importers` 声明歌单导入器；`lyricConverters` 声明歌词格式；`actions` 使用实际注册的动作 ID；`aiTools` 声明暴露给宿主 AI Agent 的具名强类型工具（`name`、`inputSchema`、`risk`、`confirmation`）；`aiSkills` 声明提供给 AI Agent 的领域技能（绑定 `SKILL.md` 文本资源或内联 `instructions`）；`guestAdapters` 声明可管理的子插件格式。 |
 | `uses.permissions` | 每项有 `key`, `name`, `reason`，按需指定 `scope`, `optional`, `requiredFor`。运行时授权绑定键、能力名和作用域；扩大作用域不会继承授权。 |
 | `guestPolicy` | 子插件只有一层，授权属于各自子插件。停止或替换父插件不会把子插件授权转给新身份。 |
 | `ui` | `pages` 指定页面与挂载点；`homeSections` 指定歌单或榜单；`slots`, `menus`, `styles` 描述已有 UI 扩展点。声明是元数据，不会执行或授权插件代码。 |
