@@ -49,6 +49,14 @@ export interface AccountLoginRequest {
   }
 }
 export interface AccountImplementation {
+  /**
+   * Personal liked tracks collection and optional bidirectional heart sync.
+   * Declare `'likes'` in `manifest.provides.accounts[].capabilities` and implement `likes.set`
+   * so the Host automatically syncs local "我的喜欢" toggles (both public `scope: 'provider'`
+   * tracks for this account's `providers` and tracks bound to the active `connectionId`)
+   * whenever the user enables like-sync on that connection—without needing `library.intercept`
+   * or running inside the 800 ms pre-commit `track.like` hook budget.
+   */
   likes?: AccountCollection<MusicTrack> & {set?(account:AccountConnection, change:{ref:ResourceRef;liked:boolean}, operation:OperationContext):Promise<void>}
   playlists?: AccountCollection<MusicPlaylist>
   history?: AccountCollection<MusicTrack>

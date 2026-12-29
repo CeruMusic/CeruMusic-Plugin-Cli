@@ -78,6 +78,6 @@ const reply = await ctx.http.request({
 
 ## 把账号内容接到播放器
 
-`likes.list`、`history.list`、`recommend.list` 返回曲目的 `Page`，`playlists.list` 返回歌单的 `Page`。每个 `list(account, request, operation)` 都应使用 `account.id` 区分连接，并尊重 `request.limit` 和 `request.cursor`。资源引用注明所属 provider 和连接 ID，防止切换子账号后仍操作原账号的数据。要支持同步点赞，再实现 `likes.set(account, { ref, liked }, operation)`。只有用户为该子账号开启同步时才同步本地收藏；平台失败不应回滚本地操作。
+`likes.list`、`history.list`、`recommend.list` 返回曲目的 `Page`，`playlists.list` 返回歌单的 `Page`。每个 `list(account, request, operation)` 都应使用 `account.id` 区分连接，并尊重 `request.limit` 和 `request.cursor`。歌单容器及私有云盘等账号私有资源引用不写 `scope`，注明所属 `pluginId`、`providerId` 和 `connectionId`，防止切换子账号后仍操作原账号的数据；歌单内的同平台标准公共歌曲则保持 `scope: 'provider'` 且不挂 `connectionId`（`scope: 'provider'` 与 `connectionId` 不可并存）。要支持同步点赞，在 `capabilities` 声明 `"likes"` 并实现 `likes.set(account, { ref, liked }, operation)`：用户为当前激活子账号开启同步后，无论是同平台公共 `scope: 'provider'` 歌曲还是绑定当前 `connectionId` 的歌曲，宿主在本地落库后都会调用 `likes.set`，平台失败不应回滚本地操作。若插件自行订阅事件做双向同步，应使用落库后的 `ctx.events.on('track.like:done')` 或 `ctx.events.on('favorites.changed')`（`library.read`），不要把前置拦截器 `ctx.hooks.on('track.like')` 当作异步网络同步通道。
 
 真实平台接入后至少复查：取消登录不新增账号；两个子账号可独立切换和退出；关闭点赞同步不写入平台；凭据失效提示重新登录；重启后选中的连接与数据仍匹配。

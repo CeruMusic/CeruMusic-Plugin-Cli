@@ -59,7 +59,7 @@ Before calling newly added methods on older hosts, inspect `(await ctx.capabilit
   - `await ctx.favorites.list(cursor, libraryReadCall)` returns `Page<ContentEntity>` (`library.read`).
   - `await ctx.favorites.add(tracks, libraryWriteCall)` and `await ctx.favorites.remove(tracks, libraryWriteCall)` (`library.write`).
   - `await ctx.favorites.toggle(target, libraryWriteCall)` (`library.write`) atomically flips the liked state of `target` (or the currently playing song when `target` is `undefined`) through the `track.like` hook pipeline and returns the post-operation `liked: boolean`.
-  - `ctx.events.on('favorites.changed', ({ track, liked, playlistId }) => ...)` observes live like/unlike updates (`library.read`).
+  - `ctx.events.on('favorites.changed', ({ track, liked, playlistId }) => ...)` and `ctx.events.on('track.like:done', event => ...)` observe committed like/unlike updates (`library.read`). For account plugins syncing hearts with an upstream platform, prefer `provides.accounts[].capabilities: ['likes']` (`likes.set`) or these post-commit events rather than pre-commit `ctx.hooks.on('track.like')` (`library.intercept`). When writing synced platform tracks into `"我的喜欢"` via `ctx.favorites.add`, keep public platform songs on `scope: 'provider'` without `connectionId` so the Host UI unifies liked status across search, playlists, and active account views.
 
 ## DLNA discovery and disconnect
 

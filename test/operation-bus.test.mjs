@@ -437,3 +437,108 @@ test('nested plugin requests skip own hook; cancellation, revoke-in-flight and s
   stale.dispose()
   assert.deepEqual(bus.names(), [])
 })
+test('privateTracks unmasks only for the owning plugin across hooks and :done events and restores unchanged private handles without spurious rewrite marks', async () => {
+  const bus = new OperationEngine(LIBRARY_OPERATIONS, libraryInput)
+  const privateHandle = '0123456789abcdef0123456789abcdef'
+  const maskedInput = {
+    track: {
+      ref: { kind: 'track', providerId: 'private', id: privateHandle },
+      title: 'Mine',
+      metadata: { artists: ['世纪Official'] },
+    },
+    liked: true,
+  }
+  const privateTracks = {
+    [privateHandle]: {
+      pluginId: 'lemon.bodian-account',
+      providerId: 'bd',
+      id: '518940221',
+    },
+  }
+  const seenHooks = []
+  const seenEvents = []
+  const applied = []
+
+  // 1. Owning plugin observes via hook without calling next() (returns { input: projected } from sandbox)
+  const owner = bus.connect(
+    'lemon.bodian-account',
+    () => true,
+    async (_op, _token, received) => {
+      seenHooks.push(['owner', received.track.ref])
+      return { input: received }
+    },
+    {
+      granted: () => true,
+      invoke: async (eventName, done, payload) => {
+        seenEvents.push(['owner', eventName + (done ? ':done' : ''), payload.input.track.ref])
+        return {}
+      },
+    },
+  )
+  // 2. Foreign plugin on the same bus must NEVER see the unmasked providerId/id
+  const foreign = bus.connect(
+    'third.party-observer',
+    () => true,
+    async (_op, _token, received) => {
+      seenHooks.push(['foreign', received.track.ref])
+      return { input: received }
+    },
+    {
+      granted: () => true,
+      invoke: async (eventName, done, payload) => {
+        seenEvents.push(['foreign', eventName + (done ? ':done' : ''), payload.input.track.ref])
+        return {}
+      },
+    },
+  )
+  owner.register('track.like', 'early')
+  owner.registerEvent('track.like', true, true)
+  owner.attach()
+  foreign.register('track.like', 'late')
+  foreign.registerEvent('track.like', true, true)
+  foreign.attach()
+
+  const outcome = await bus.run(
+    'track.like',
+    maskedInput,
+    { kind: 'ui', location: 'player' },
+    async (value) => {
+      applied.push(value)
+    },
+    { privateTracks },
+  )
+
+  assert.deepEqual(outcome, { prevented: false, handledBy: [] })
+  assert.deepEqual(seenHooks, [
+    ['owner', { kind: 'track', providerId: 'bd', id: '518940221' }],
+    ['foreign', { kind: 'track', providerId: 'private', id: privateHandle }],
+  ])
+  assert.deepEqual(seenEvents, [
+    ['owner', 'track.like:done', { kind: 'track', providerId: 'bd', id: '518940221' }],
+    ['foreign', 'track.like:done', { kind: 'track', providerId: 'private', id: privateHandle }],
+  ])
+  assert.deepEqual(applied, [maskedInput])
+
+  // 3. Owning plugin rewrites `liked` via next() while preserving track identity
+  owner.dispose()
+  const rewriter = bus.connect('lemon.bodian-account', () => true, async (_op, token, received) => {
+    await rewriter.next(token, { ...received, liked: false })
+    return {}
+  })
+  rewriter.register('track.like', 'early')
+  rewriter.attach()
+  const rewrittenOutcome = await bus.run(
+    'track.like',
+    maskedInput,
+    { kind: 'ui', location: 'player' },
+    async (value) => {
+      applied.push(value)
+    },
+    { privateTracks },
+  )
+  assert.deepEqual(rewrittenOutcome, { prevented: false, handledBy: ['lemon.bodian-account'] })
+  assert.deepEqual(applied.at(-1), { ...maskedInput, liked: false })
+
+  rewriter.dispose()
+  foreign.dispose()
+})

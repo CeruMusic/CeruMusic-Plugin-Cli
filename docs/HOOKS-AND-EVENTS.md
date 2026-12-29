@@ -9,6 +9,7 @@
 | `queue.add` | 歌曲摘要数组、位置 `next` 或 `end` | 把指定歌曲放到下一首 |
 | `queue.shuffle` | `{ items }`，宿主本轮随机生成的播放顺序 | 返回 `{ items: [...op.input.items].reverse() }` 可替换本轮顺序，不改界面队列。每项必须原样保留，重复项次数不能变；不能取消。超过 1000 首或传输上限时保留本地随机顺序。 |
 | `playlist.create` | `{ name, location }`，需要 `library.intercept` | 歌单页新建时，可取消或返回 `{ ...op.input, name: '新名称' }`。位置不可改写，描述不会发给插件。此入口创建的是本地歌单，不会上传至云端。 |
+| `track.like` | `{ track, liked }`，需要 `library.intercept` | 本地「我的喜欢」写入前触发（800 ms 预算），可 `op.preventDefault()` 取消或通过 `next({ ...op.input, liked })` / 替换公开曲目改写；不调 `next()` 直接返回 `undefined` 视为无改写放行（不记入 `handledBy`）。账号 `connectionId` 私有曲目对第三方插件脱敏为 `providerId: 'private'` 临时句柄，仅对曲目归属插件解包为 `{ kind: 'track', providerId, id }` 并在未换歌返回时自动还原句柄。仅需将红心同步到远端平台时，应优先使用账号 `capabilities: ['likes']`（`likes.set`）或落库后事件 `track.like:done` / `favorites.changed`（`library.read`）。 |
 | `playlist.delete` | `{ playlist: { id, name, location } }`，需要 `library.intercept` | 本地、云端或双端删除前触发。可取消或放行；歌单 ID、名称和删除范围均不能改写。云端 ID 等内部同步元数据不会发送给插件。 |
 | `playlist.export` | `{ playlist: { id, name, location }, format }`，需要 `library.intercept` | 歌单菜单导出前触发，可取消或在 `cmpl`（默认压缩格式）、`cpl`（未压缩格式）之间切换。不能更换歌单、修改歌曲或指定保存路径。桌面候选已验证取消不生成文件，两种格式的实际保存文件均可解密读回。 |
 | `playlist.import` | `{ value, importerId? }`，需要 `library.intercept` | 网络歌单导入窗口提交后、读取和建单之前触发。可取消，或改写链接/ID 与导入器。`importerId` 为公开的 `manifest.id:导入器id`，必须对应当前启用的导入器；省略时保留用户原先的选择。输入最长 4096 字符，不接受本地路径或 `file:` URL。宿主仍负责分页、写入和失败清理。文件导入以及 `ctx.library.playlists.import({items,...})` 不属于此解析入口；后者使用歌单歌曲增删管线。 |

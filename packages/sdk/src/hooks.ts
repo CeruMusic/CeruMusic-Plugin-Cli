@@ -94,6 +94,18 @@ export interface HookContext<Name extends HookOperationName> {
   respondWith(result: HookResult<Name>): void
 }
 export interface HooksAPI {
+  /**
+   * Register a pre-commit operation interceptor (subject to the operation's `hookTimeoutMs` budget).
+   *
+   * - Call `op.preventDefault()` to cancel a cancelable operation, or `await next(rewrittenInput)` to
+   *   modify input before downstream hooks and the Host default run. Returning `undefined` without calling
+   *   `next()` passes through unchanged without marking this plugin in `handledBy`.
+   * - Do **not** use pre-commit hooks purely for post-commit side effects (such as mirroring "我的喜欢"
+   *   to a remote account): prefer `AccountImplementation.likes.set` (`provides.accounts[].capabilities: ['likes']`)
+   *   or post-commit observation via `ctx.events.on('<operation>:done', ...)` / `ctx.events.on('favorites.changed', ...)`.
+   * - Account-scoped (`connectionId`) tracks cross the hook bus as `providerId: 'private'` temporary handles
+   *   for third-party plugins, and are unmasked to `{ kind: 'track', providerId, id }` only for their owning plugin.
+   */
   on<Name extends HookOperationName>(
     name: Name,
     handler: (

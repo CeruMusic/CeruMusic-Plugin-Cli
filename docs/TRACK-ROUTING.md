@@ -26,7 +26,7 @@ const song: MusicTrack = {
 ```
 
 - `scope: 'provider'` 仅用于公共歌曲 ID；Host 的播放、下载、歌词按各自配置的实现路由。跨插件时重建目标 `pluginId`，只传 `providerId/kind/id/scope`，不传原插件的 `data`。
-- 不写 `scope` 时保持原插件归属；服务器私有库、账号相关 ID 使用这个默认行为，并通过 `connectionId` 区分连接。`scope: 'provider'` 不能与 `connectionId` 同时使用。个人歌单本身仍归原插件，只有其中公共歌曲可以声明 provider scope。
+- 不写 `scope` 时保持原插件归属；服务器私有库、账号专属私有资源（如私人云盘上传曲目）使用这个默认行为，并通过 `connectionId` 区分连接。**`scope: 'provider'` 严禁与 `connectionId` 同时使用**（`assertResourceRef` 会直接报错拒绝）。个人歌单容器本身仍归原插件并带 `connectionId`，但其中同平台可互通的公共歌曲应保持 `scope: 'provider'` 且不附加 `connectionId`，以便跨插件音源解析、缓存命中及「我的喜欢」红心状态统一识别。
 - `metadata.qualities` 描述歌曲实际存在的格式；`qualitySizes` 是相同标识对应的真实正整数**字节数**，未知就省略，不能根据时长估算或填入 MB 字符串。`qualities`、manifest 的 `qualities` 和 `resolve(ref, quality)` 使用同一套标识。
 - `metadata.qualitySizeLabels` 保存平台返回的原始大小文字，键必须在 `qualities` 中。`metadata.hash` 可选，保存平台已有哈希，不作为插件归属。未知字段省略，不生成虚构大小或哈希。
 - 宿主本地队列、历史、歌单与云端交换使用 `MusicItem`。公共歌曲按 `source + String(songmid)` 保存，不持久化可推导的公共引用；私有歌曲保留所属插件和连接。`ContentEntity` 只在调用边界转换，不能用历史接口返回值往返覆盖原歌曲元数据。

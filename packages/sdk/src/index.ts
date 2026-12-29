@@ -54,9 +54,16 @@ export interface ResourceRef {
   connectionId?: string
   kind: string
   id: string
-  /** Public canonical track ID within providerId. Allows the Host's selected resolver.
-   * Omit for plugin/account-private IDs. Cannot be combined with connectionId.
-   * Cross-plugin calls receive only this public identity, never data.
+  /**
+   * Public canonical track ID within `providerId`. Allows the Host's selected resolver,
+   * cross-entry favorite deduplication, and public hook projection.
+   *
+   * Omit `scope` for plugin/account-private IDs (and set `pluginId`, plus `connectionId`
+   * when tied to a specific user connection). **Never combine `scope: 'provider'` with
+   * `connectionId`** (`assertResourceRef` rejects mixed public/connection refs).
+   * Public platform songs inside a personal playlist should still keep `scope: 'provider'`
+   * without `connectionId`; only the playlist container ref or truly private cloud-drive
+   * tracks carry `connectionId`. Cross-plugin calls receive only the public identity, never `data`.
    */
   scope?: 'provider'
   /** Opaque plugin-owned JSON persisted by the Host and returned only to this plugin. */

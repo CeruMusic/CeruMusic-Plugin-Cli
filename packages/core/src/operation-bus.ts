@@ -309,6 +309,150 @@ type Invoke<Name extends string, Input> = (
 type Registration = { priority: Priority; failures: number[]; paused: boolean }
 const priorities = { early: 0, normal: 1, late: 2 }
 type Trace<Name extends string> = { owner: string; name: Name }
+export interface PrivateTrackOwner {
+  readonly pluginId: string
+  readonly providerId: string
+  readonly id: string
+}
+export interface OperationRunOptions {
+  /**
+   * Ephemeral host-side mapping from temporary `providerId: 'private'` track handle IDs
+   * in this operation to their owning plugin's `{ pluginId, providerId, id }`.
+   * Only hooks and operation events belonging to `pluginId` receive the unmasked
+   * `{ kind: 'track', providerId, id }` projection; non-owning plugins still see `private`,
+   * and unchanged owner returns automatically restore the private handle without recording
+   * a spurious rewrite.
+   */
+  readonly privateTracks?:
+    | Readonly<Record<string, PrivateTrackOwner>>
+    | ReadonlyMap<string, PrivateTrackOwner>
+}
+function validPrivateTrackOwner(value: unknown): value is PrivateTrackOwner {
+  const entry = value as PrivateTrackOwner | undefined
+  return (
+    !!entry &&
+    typeof entry === 'object' &&
+    typeof entry.pluginId === 'string' &&
+    entry.pluginId.length > 0 &&
+    entry.pluginId.length <= 256 &&
+    typeof entry.providerId === 'string' &&
+    entry.providerId !== 'private' &&
+    entry.providerId !== 'local' &&
+    /^[\w.-]{1,128}$/.test(entry.providerId) &&
+    typeof entry.id === 'string' &&
+    entry.id.length > 0 &&
+    entry.id.length <= 512
+  )
+}
+function lookupPrivateTrackOwner(
+  privateTracks: OperationRunOptions['privateTracks'],
+  handleId: string,
+): PrivateTrackOwner | undefined {
+  if (!privateTracks || !handleId) return undefined
+  const entry =
+    privateTracks instanceof Map
+      ? privateTracks.get(handleId)
+      : Object.hasOwn(privateTracks, handleId)
+        ? (privateTracks as Readonly<Record<string, PrivateTrackOwner>>)[handleId]
+        : undefined
+  return validPrivateTrackOwner(entry) ? entry : undefined
+}
+function projectOwnerTracks<Input>(
+  ownerId: string,
+  packet: Input,
+  privateTracks: OperationRunOptions['privateTracks'],
+): {
+  projected: Input
+  restoreInput: (candidate: unknown) => unknown
+  restoreResult: (candidate: unknown) => unknown
+} {
+  const passthrough = {
+    projected: packet,
+    restoreInput: (candidate: unknown) => candidate,
+    restoreResult: (candidate: unknown) => candidate,
+  }
+  if (!privateTracks || !packet || typeof packet !== 'object' || Array.isArray(packet)) {
+    return passthrough
+  }
+  const record = packet as Record<string, any>
+  const singleRef = record.track?.ref
+  if (singleRef?.kind === 'track' && singleRef.providerId === 'private') {
+    const entry = lookupPrivateTrackOwner(privateTracks, singleRef.id)
+    if (!entry || entry.pluginId !== ownerId) return passthrough
+    const privateRef = { kind: 'track' as const, providerId: 'private', id: singleRef.id }
+    const ownerRef = { kind: 'track' as const, providerId: entry.providerId, id: entry.id }
+    return {
+      projected: { ...record, track: { ...record.track, ref: ownerRef } } as Input,
+      restoreInput: (candidate: unknown) => {
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return candidate
+        const next = candidate as Record<string, any>
+        const ref = next.track?.ref
+        if (ref?.kind === 'track' && ref.providerId === entry.providerId && ref.id === entry.id) {
+          return { ...next, track: { ...next.track, ref: { ...privateRef } } }
+        }
+        return candidate
+      },
+      restoreResult: (candidate: unknown) => {
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return candidate
+        const next = candidate as Record<string, any>
+        const ref = next.track
+        if (ref?.kind === 'track' && ref.providerId === entry.providerId && ref.id === entry.id) {
+          return { ...next, track: { ...privateRef } }
+        }
+        return candidate
+      },
+    }
+  }
+  for (const field of ['tracks', 'items'] as const) {
+    const list = record[field]
+    if (!Array.isArray(list) || !list.length) continue
+    const existingPublic = new Set(
+      list
+        .filter((item) => item?.ref?.kind === 'track' && item.ref.providerId !== 'private')
+        .map((item) => JSON.stringify([item.ref.providerId, item.ref.id])),
+    )
+    const handlesByPair = new Map<string, string[]>()
+    let changed = false
+    const projectedList = list.map((item) => {
+      const ref = item?.ref
+      if (ref?.kind !== 'track' || ref.providerId !== 'private') return item
+      const entry = lookupPrivateTrackOwner(privateTracks, ref.id)
+      if (!entry || entry.pluginId !== ownerId) return item
+      const pair = JSON.stringify([entry.providerId, entry.id])
+      if (existingPublic.has(pair)) return item
+      changed = true
+      const queue = handlesByPair.get(pair) ?? []
+      queue.push(ref.id)
+      handlesByPair.set(pair, queue)
+      return { ...item, ref: { kind: 'track', providerId: entry.providerId, id: entry.id } }
+    })
+    if (!changed) return passthrough
+    return {
+      projected: { ...record, [field]: projectedList } as Input,
+      restoreInput: (candidate: unknown) => {
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return candidate
+        const next = candidate as Record<string, any>
+        if (!Array.isArray(next[field])) return candidate
+        const offsets = new Map<string, number>()
+        return {
+          ...next,
+          [field]: next[field].map((item: any) => {
+            const ref = item?.ref
+            if (ref?.kind !== 'track') return item
+            const pair = JSON.stringify([ref.providerId, ref.id])
+            const handles = handlesByPair.get(pair)
+            const used = offsets.get(pair) ?? 0
+            if (!handles || used >= handles.length) return item
+            offsets.set(pair, used + 1)
+            return { ...item, ref: { kind: 'track', providerId: 'private', id: handles[used] } }
+          }),
+        }
+      },
+      restoreResult: (candidate: unknown) => candidate,
+    }
+  }
+  return passthrough
+}
 export class OperationEngine<Name extends string, Input, Result = null | ResolveStatus> {
   private owners = new Set<ReturnType<OperationEngine<Name,Input,Result>['connect']>>()
   private active = new Map<
@@ -454,6 +598,7 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
     raw: unknown,
     source: OperationSource,
     localDefault: (input: Input) => Promise<void | Result>,
+    options?: OperationRunOptions,
   ) {
     const original = this.parse(name, raw)
     const inherited =
@@ -490,7 +635,8 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
         let onAbort = () => {}
         this.active.set(token, {owner, trace: [...inherited, {owner: owner.id, name}], next: async () => {throw Error('Events cannot call next')} })
         try {
-          const payload = {input: structuredClone(finalInput), source: structuredClone(source), ...(done ? {result, prevented, handledBy: [...handledBy], failed} : {})}
+          const { projected } = projectOwnerTracks(owner.id, finalInput, options?.privateTracks)
+          const payload = {input: structuredClone(projected), source: structuredClone(source), ...(done ? {result, prevented, handledBy: [...handledBy], failed} : {})}
           const reply = await Promise.race([
             owner.invokeEvent!(name, done, payload, signal),
             new Promise<never>((_, reject) => { onAbort = () => reject(Error('Operation event aborted')); signal.addEventListener('abort', onAbort, {once: true}) }),
@@ -541,9 +687,14 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
         started = performance.now()
         timer = setTimeout(() => timeout.abort(), remaining)
       }
+      const { projected: ownerInput, restoreInput, restoreResult } = projectOwnerTracks(
+        owner.id,
+        input,
+        options?.privateTracks,
+      )
       const validated = (value: unknown) => {
         if (value === undefined) return input
-        return this.parse(name, value, original)
+        return this.parse(name, restoreInput(value), original)
       }
       const mark = (next: Input) => {
         if (JSON.stringify(next) !== JSON.stringify(input)) {
@@ -593,10 +744,10 @@ export class OperationEngine<Name extends string, Input, Result = null | Resolve
         })
         const reply = await Promise.race([
           cancelled,
-          owner.invoke(name, token, structuredClone(input), structuredClone(source), signal),
+          owner.invoke(name, token, structuredClone(ownerInput), structuredClone(source), signal),
         ])
         if(this.parseResult && Object.hasOwn(reply,'result') && !this.paused && owner.enabled(name) && owner.row(name)===row) {
-          const result=this.parseResult(name,reply.result,input)
+          const result=this.parseResult(name,restoreResult(reply.result),input)
           const previous = downstream ? await downstream.catch(() => undefined) : undefined
           if(!downstream || downstreamRejected || JSON.stringify(result)!==JSON.stringify(previous)) {
             handledBy.add(owner.id)
